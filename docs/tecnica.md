@@ -1,6 +1,10 @@
 # kernel-libs — documentación técnica
 
-**Versión:** 0.1 · **Estado:** implementado en host
+**Versión:** 0.2 · **Estado:** implementado en host, 46 tests
+
+Documentación relacionada: [`README.md`](../README.md) (API y estado),
+[`estructura.md`](estructura.md) (árbol y límites) y
+[`README.md` de docs](README.md) (índice).
 
 ## 1. Alcance
 
@@ -51,7 +55,34 @@ política. `ProgramHeader` expone `is_load`, `is_executable`, `is_writable`,
 - que exista al menos un `PT_LOAD`;
 - que `e_entry` caiga dentro de algún `PT_LOAD`.
 
-### 2.4 Errores
+### 2.4 Carga de segmentos
+
+`Elf64Header::load_segments(bytes, sink)` implementa el contrato del cargador:
+
+- llama primero a `validate_image`, de modo que cabecera, tabla, rangos de
+  fichero, alineación y entrada se comprueban antes de tocar el destino;
+- recorre los `PT_LOAD` en orden y, por cada uno, entrega a
+  `sink.write(p_vaddr, ...)` los `p_filesz` bytes del fichero;
+- después pide `sink.zero(p_vaddr + p_filesz, p_memsz - p_filesz)` para el
+  `.bss` (se omite si la longitud es cero);
+- rechaza desbordamientos de `p_offset + p_filesz`, `p_vaddr + p_memsz` y de
+  las conversiones a `usize`, así como rangos fuera de `bytes`
+  (`SegmentOutOfBounds`, `Overflow`);
+- devuelve `e_entry`, también accesible con `Elf64Header::entry`.
+
+Una pasada de preflight sobre todos los `PT_LOAD` comprueba esos
+desbordamientos antes de la primera escritura: una imagen malformada deja el
+sink intacto. Un error devuelto por el sink detiene la carga, pero las
+escrituras anteriores no se deshacen (la carga no es transaccional).
+
+`SegmentSink` declara `write(&mut self, vaddr, data)` y
+`zero(&mut self, vaddr, len)`, ambos devolviendo `Result<(), ElfError>`. La
+función es genérica (`S: SegmentSink + ?Sized`), por lo que admite sinks
+concretos y `&mut dyn SegmentSink`. En imágenes `ET_DYN`, `p_vaddr` y `e_entry`
+son direcciones relativas a la base de carga; aplicar esa base queda en manos
+del sink.
+
+### 2.5 Errores
 
 `ElfError` es `Copy` y `PartialEq`; cada variante identifica el fallo
 (`BadMagic`, `WrongMachine`, `UnsupportedType`, `BadProgramHeaderSize`,
@@ -203,7 +234,7 @@ cargo test -p kernel-libs --offline
 cargo clippy -p kernel-libs --all-targets --offline -- -D warnings
 ```
 
-Cobertura actual:
+Cobertura actual: 46 tests de host (14 cpio, 16 ELF, 9 terminal, 7 texto).
 
 - cpio: parseo sintético, roundtrip constructor/parser, nombres anidados y
   UTF-8, inodos automáticos, trailer con padding de ceros, imagen vacía y
@@ -214,6 +245,10 @@ Cobertura actual:
   iteración de segmentos);
 - rechazo de magia, truncado, máquina, tipo, `phentsize`, segmento fuera de
   fichero y entrada no mapeada;
+- carga con `SegmentSink` simulado: dos `PT_LOAD` (`ET_EXEC` y `ET_DYN`),
+  copia de `p_filesz`, `.bss` puesto a cero y `e_entry` devuelto; rechazo de
+  offset fuera del fichero, desbordamiento de offset y de rango de memoria
+  (sin escrituras previas) y de máquina distinta de `EM_X86_64`;
 - UTF-8, anchos, truncado, espacios, números y escape;
 - geometría inválida, wrapping, `wrap_pending`, `\n`, scroll con anillo,
   scrollback acotado, SGR y secuencias desconocidas, tabulador y `\r`.
@@ -227,4 +262,4 @@ Cobertura actual:
 4. Soportar colores de 256 y truecolor.
 5. Modelar celdas con atributos por celda (hoy los atributos son globales).
 6. Validar `PT_INTERP`, `PT_TLS` y las diferencias de `ET_DYN`.
-7. Enlazar el parser con el cargador de `kernel` y con el shell.
+7. Integrar `load_segments` con el mapeo de páginas de `kernel` y con el shell.

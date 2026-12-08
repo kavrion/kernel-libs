@@ -1,4 +1,4 @@
-//! Minimal ELF64 parsing and validation.
+//! Minimal ELF64 parsing, validation and segment loading.
 //!
 //! The loader accepts little-endian x86_64 `ET_EXEC` and `ET_DYN` images with
 //! `PT_LOAD` segments, matching the contract in the project internal ABI documentation.
@@ -93,6 +93,22 @@ pub enum ElfError {
     NoLoadSegments,
     /// `e_entry` is not inside any loadable segment.
     EntryNotMapped(u64),
+    /// The destination ran out of memory.
+    NoMemory,
+}
+
+/// Destination for the `PT_LOAD` segments of an ELF image.
+///
+/// A loader supplies an implementation that maps `vaddr` into the target
+/// address space. [`write`](SegmentSink::write) receives the file-backed bytes
+/// of a segment and [`zero`](SegmentSink::zero) fills the `.bss` tail that has
+/// no file contents.
+pub trait SegmentSink {
+    /// Copy `data` to `vaddr`.
+    fn write(&mut self, vaddr: u64, data: &[u8]) -> Result<(), ElfError>;
+
+    /// Fill `len` bytes at `vaddr` with zeroes.
+    fn zero(&mut self, vaddr: u64, len: u64) -> Result<(), ElfError>;
 }
 
 /// ELF64 file header.
@@ -117,6 +133,11 @@ pub struct Elf64Header {
 }
 
 impl Elf64Header {
+    /// Entry point (`e_entry`) recorded in the image.
+    pub const fn entry(&self) -> u64 {
+        self.e_entry
+    }
+
     /// Parse the 64-byte header from `bytes`.
     ///
     /// Only the identification bytes and field widths are checked here; call
@@ -300,6 +321,53 @@ impl Elf64Header {
 
         Ok(())
     }
+
+    /// Validate the image and copy every `PT_LOAD` segment into `sink`.
+    ///
+    /// Returns the entry point on success. The header and all loadable
+    /// segments are checked before the first sink call, so a malformed image
+    /// leaves `sink` untouched. A sink error stops the load; earlier writes are
+    /// not rolled back.
+    ///
+    /// For each segment, `p_filesz` bytes are copied from `p_offset` to
+    /// `p_vaddr` and the following `p_memsz - p_filesz` bytes (`.bss`) are
+    /// zeroed. Empty writes and zeroes are skipped.
+    pub fn load_segments<S>(&self, bytes: &[u8], sink: &mut S) -> Result<u64, ElfError>
+    where
+        S: SegmentSink + ?Sized,
+    {
+        self.validate_image(bytes)?;
+
+        for index in 0..usize::from(self.e_phnum) {
+            let ph = self.program_header(bytes, index)?;
+            if ph.is_load() {
+                check_load_segment(&ph, index)?;
+            }
+        }
+
+        for index in 0..usize::from(self.e_phnum) {
+            let ph = self.program_header(bytes, index)?;
+            if !ph.is_load() {
+                continue;
+            }
+
+            let data = segment_bytes(bytes, &ph, index)?;
+            if !data.is_empty() {
+                sink.write(ph.p_vaddr, data)?;
+            }
+
+            let bss_len = ph.p_memsz - ph.p_filesz;
+            if bss_len != 0 {
+                let bss_start = ph
+                    .p_vaddr
+                    .checked_add(ph.p_filesz)
+                    .ok_or(ElfError::Overflow)?;
+                sink.zero(bss_start, bss_len)?;
+            }
+        }
+
+        Ok(self.e_entry)
+    }
 }
 
 /// ELF64 program header.
@@ -398,6 +466,30 @@ impl Iterator for ProgramHeaders<'_> {
     }
 }
 
+fn check_load_segment(ph: &ProgramHeader, index: usize) -> Result<(), ElfError> {
+    if ph.p_filesz > ph.p_memsz {
+        return Err(ElfError::InvalidSegment { index });
+    }
+    ph.file_end().ok_or(ElfError::Overflow)?;
+    ph.memory_end().ok_or(ElfError::Overflow)?;
+    usize::try_from(ph.p_offset).map_err(|_| ElfError::Overflow)?;
+    usize::try_from(ph.p_filesz).map_err(|_| ElfError::Overflow)?;
+    Ok(())
+}
+
+fn segment_bytes<'a>(
+    bytes: &'a [u8],
+    ph: &ProgramHeader,
+    index: usize,
+) -> Result<&'a [u8], ElfError> {
+    let offset = usize::try_from(ph.p_offset).map_err(|_| ElfError::Overflow)?;
+    let filesz = usize::try_from(ph.p_filesz).map_err(|_| ElfError::Overflow)?;
+    let end = offset.checked_add(filesz).ok_or(ElfError::Overflow)?;
+    bytes
+        .get(offset..end)
+        .ok_or(ElfError::SegmentOutOfBounds { index })
+}
+
 fn read_array<const N: usize>(bytes: &[u8], offset: usize) -> Result<[u8; N], ElfError> {
     let end = offset.checked_add(N).ok_or(ElfError::Overflow)?;
     let slice = bytes.get(offset..end).ok_or(ElfError::Truncated {
@@ -467,6 +559,72 @@ mod tests {
         put_u64(&mut bytes, ph + 48, 0x1000);
 
         bytes
+    }
+
+    const DATA_OFFSET: usize = 0x1000;
+    const FIRST_VADDR: u64 = 0x0040_0000;
+    const SECOND_VADDR: u64 = 0x0040_1000;
+    const FILE_DATA: [u8; 4] = [0xaa, 0xbb, 0xcc, 0xdd];
+    const BSS_LEN: u64 = 12;
+
+    fn build_two_segment_image(e_type: u16, e_machine: u16) -> Vec<u8> {
+        let table_end = EHDR_SIZE + 2 * PHDR_SIZE;
+        let mut bytes = vec![0u8; DATA_OFFSET + FILE_DATA.len()];
+
+        bytes[..4].copy_from_slice(&ELF_MAGIC);
+        bytes[EI_CLASS] = ELFCLASS64;
+        bytes[EI_DATA] = ELFDATA2LSB;
+        bytes[EI_VERSION] = EV_CURRENT as u8;
+
+        put_u16(&mut bytes, 16, e_type);
+        put_u16(&mut bytes, 18, e_machine);
+        put_u32(&mut bytes, 20, EV_CURRENT);
+        put_u64(&mut bytes, 24, FIRST_VADDR);
+        put_u64(&mut bytes, 32, EHDR_SIZE as u64);
+        put_u16(&mut bytes, 52, EHDR_SIZE as u16);
+        put_u16(&mut bytes, 54, PHDR_SIZE as u16);
+        put_u16(&mut bytes, 56, 2);
+
+        let first = EHDR_SIZE;
+        put_u32(&mut bytes, first, PT_LOAD);
+        put_u32(&mut bytes, first + 4, PF_R | PF_X);
+        put_u64(&mut bytes, first + 8, 0);
+        put_u64(&mut bytes, first + 16, FIRST_VADDR);
+        put_u64(&mut bytes, first + 24, FIRST_VADDR);
+        put_u64(&mut bytes, first + 32, table_end as u64);
+        put_u64(&mut bytes, first + 40, table_end as u64);
+        put_u64(&mut bytes, first + 48, 0x1000);
+
+        let second = EHDR_SIZE + PHDR_SIZE;
+        put_u32(&mut bytes, second, PT_LOAD);
+        put_u32(&mut bytes, second + 4, PF_R | PF_W);
+        put_u64(&mut bytes, second + 8, DATA_OFFSET as u64);
+        put_u64(&mut bytes, second + 16, SECOND_VADDR);
+        put_u64(&mut bytes, second + 24, SECOND_VADDR);
+        put_u64(&mut bytes, second + 32, FILE_DATA.len() as u64);
+        put_u64(&mut bytes, second + 40, FILE_DATA.len() as u64 + BSS_LEN);
+        put_u64(&mut bytes, second + 48, 0x1000);
+
+        bytes[DATA_OFFSET..DATA_OFFSET + FILE_DATA.len()].copy_from_slice(&FILE_DATA);
+        bytes
+    }
+
+    #[derive(Default)]
+    struct MockSink {
+        writes: Vec<(u64, Vec<u8>)>,
+        zeroes: Vec<(u64, u64)>,
+    }
+
+    impl SegmentSink for MockSink {
+        fn write(&mut self, vaddr: u64, data: &[u8]) -> Result<(), ElfError> {
+            self.writes.push((vaddr, data.to_vec()));
+            Ok(())
+        }
+
+        fn zero(&mut self, vaddr: u64, len: u64) -> Result<(), ElfError> {
+            self.zeroes.push((vaddr, len));
+            Ok(())
+        }
     }
 
     #[test]
@@ -569,5 +727,101 @@ mod tests {
             header.validate_image(&bytes),
             Err(ElfError::EntryNotMapped(0xdead_beef))
         );
+    }
+
+    #[test]
+    fn loads_two_segments_and_zeroes_bss() {
+        let bytes = build_two_segment_image(ET_EXEC, EM_X86_64);
+        let header = Elf64Header::parse(&bytes).expect("header");
+        assert_eq!(header.entry(), FIRST_VADDR);
+
+        let mut sink = MockSink::default();
+        let entry = header.load_segments(&bytes, &mut sink).expect("load");
+        assert_eq!(entry, FIRST_VADDR);
+
+        assert_eq!(sink.writes.len(), 2);
+        assert_eq!(sink.writes[0].0, FIRST_VADDR);
+        assert_eq!(
+            sink.writes[0].1.as_slice(),
+            &bytes[..EHDR_SIZE + 2 * PHDR_SIZE]
+        );
+        assert_eq!(sink.writes[1].0, SECOND_VADDR);
+        assert_eq!(sink.writes[1].1.as_slice(), &FILE_DATA[..]);
+
+        assert_eq!(sink.zeroes, vec![(SECOND_VADDR + 4, BSS_LEN)]);
+    }
+
+    #[test]
+    fn loads_et_dyn_images() {
+        let bytes = build_two_segment_image(ET_DYN, EM_X86_64);
+        let header = Elf64Header::parse(&bytes).expect("header");
+
+        let mut sink = MockSink::default();
+        assert_eq!(header.load_segments(&bytes, &mut sink), Ok(FIRST_VADDR));
+        assert_eq!(sink.writes.len(), 2);
+        assert_eq!(sink.zeroes.len(), 1);
+    }
+
+    #[test]
+    fn rejects_load_segment_outside_file() {
+        let mut bytes = build_two_segment_image(ET_EXEC, EM_X86_64);
+        let second = EHDR_SIZE + PHDR_SIZE;
+        put_u64(&mut bytes, second + 8, 0x2000);
+        let header = Elf64Header::parse(&bytes).expect("header");
+
+        let mut sink = MockSink::default();
+        assert_eq!(
+            header.load_segments(&bytes, &mut sink),
+            Err(ElfError::SegmentOutOfBounds { index: 1 })
+        );
+        assert!(sink.writes.is_empty());
+        assert!(sink.zeroes.is_empty());
+    }
+
+    #[test]
+    fn rejects_load_offset_overflow() {
+        let mut bytes = build_two_segment_image(ET_EXEC, EM_X86_64);
+        let second = EHDR_SIZE + PHDR_SIZE;
+        put_u64(&mut bytes, second + 8, u64::MAX);
+        let header = Elf64Header::parse(&bytes).expect("header");
+
+        let mut sink = MockSink::default();
+        assert_eq!(
+            header.load_segments(&bytes, &mut sink),
+            Err(ElfError::Overflow)
+        );
+        assert!(sink.writes.is_empty());
+        assert!(sink.zeroes.is_empty());
+    }
+
+    #[test]
+    fn rejects_load_memory_overflow_before_writing() {
+        let mut bytes = build_two_segment_image(ET_EXEC, EM_X86_64);
+        let second = EHDR_SIZE + PHDR_SIZE;
+        put_u64(&mut bytes, second + 16, 0xffff_ffff_ffff_f000);
+        put_u64(&mut bytes, second + 40, 0x1000);
+        let header = Elf64Header::parse(&bytes).expect("header");
+
+        let mut sink = MockSink::default();
+        assert_eq!(
+            header.load_segments(&bytes, &mut sink),
+            Err(ElfError::Overflow)
+        );
+        assert!(sink.writes.is_empty());
+        assert!(sink.zeroes.is_empty());
+    }
+
+    #[test]
+    fn rejects_load_on_wrong_machine() {
+        let bytes = build_two_segment_image(ET_EXEC, 3);
+        let header = Elf64Header::parse(&bytes).expect("header");
+
+        let mut sink = MockSink::default();
+        assert_eq!(
+            header.load_segments(&bytes, &mut sink),
+            Err(ElfError::WrongMachine(3))
+        );
+        assert!(sink.writes.is_empty());
+        assert!(sink.zeroes.is_empty());
     }
 }

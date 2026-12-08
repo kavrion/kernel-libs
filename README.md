@@ -1,8 +1,12 @@
 # kernel-libs
 
-Bibliotecas puras de kernel: cpio, ELF, texto y modelo de terminal. Sin
-dependencias externas, sin `unsafe` y utilizables tanto en el kernel como en
-tests de host.
+Bibliotecas puras de kernel: cpio, ELF (parseo, validación y carga), texto y
+modelo de terminal. Sin dependencias externas, sin `unsafe` y utilizables tanto
+en el kernel como en tests de host.
+
+Documentación: [`docs/README.md`](docs/README.md) (índice y estado),
+[`docs/tecnica.md`](docs/tecnica.md) (diseño y cobertura) y
+[`docs/estructura.md`](docs/estructura.md) (árbol y límites del repo).
 
 ## Propósito
 
@@ -10,8 +14,10 @@ Proporcionar la lógica compartida que no necesita privilegios ni hardware:
 
 - **Cpio newc**: parseo y construcción de imágenes initramfs (`070701`), con
   validación estricta de cabeceras, nombres, alineación y trailer.
-- **ELF64**: parseo y validación de cabeceras y segmentos para el camino de
-  `execve` (la documentación interna del proyecto (ABI)).
+- **ELF64**: parseo, validación y carga de segmentos para el camino de
+  `execve` (la documentación interna del proyecto (ABI)). La carga copia cada
+  `PT_LOAD` y pone a cero el resto `.bss` mediante un `SegmentSink` que el
+  cargador implementa.
 - **Texto**: utilidades UTF-8 (ancho de pantalla, truncado seguro, separación
   por espacios, `parse_u64` y escape de cadenas).
 - **Terminal**: modelo de pantalla con cursor, wrapping, scroll y scrollback
@@ -27,7 +33,7 @@ de ella. No toca hardware, no hace syscalls y no contiene estado global.
 | Módulo | API |
 |---|---|
 | `cpio` | `CpioArchive::{parse, entries, find, len, is_empty}`, `CpioEntry` (`is_file`, `is_dir`, `is_symlink`), `CpioBuilder::{new, add_file, add_dir, add_symlink, finish}`, `CpioError`, constantes `MAGIC`, `HEADER_SIZE`, `S_IF*` y `DEFAULT_*_MODE` |
-| `elf` | `Elf64Header::{parse, validate, validate_image, program_header, program_headers}`, `ProgramHeader`, `ProgramHeaders`, `ElfError`, constantes `ET_*`, `PT_*`, `PF_*` |
+| `elf` | `Elf64Header::{parse, validate, validate_image, entry, load_segments, program_header, program_headers}`, `SegmentSink`, `ProgramHeader`, `ProgramHeaders`, `ElfError`, constantes `ET_*`, `PT_*`, `PF_*` |
 | `text` | `utf8_len`, `truncate_at`, `char_width`, `display_width`, `split_whitespace`, `parse_u64`, `escape`, `escape_into` |
 | `term` | `Terminal::{new, write_str, put_char, line, row_text, cursor, sgr, scrollback_len, scrollback_line, scrollback_lines}`, `Sgr`, `AnsiColor`, `TermError` |
 
@@ -39,7 +45,8 @@ de ella. No toca hardware, no hace syscalls y no contiene estado global.
 
 ## Estado
 
-Implementado y probado en host:
+Implementado y probado en host con 46 tests (14 cpio, 16 ELF, 9 terminal,
+7 texto):
 
 - Cpio newc: parseo de cabeceras `070701`, nombres NUL y UTF-8, alineación a
   4 bytes, trailer obligatorio y rechazo de truncados, hex inválido, padding
@@ -47,6 +54,9 @@ Implementado y probado en host:
   automáticos, ficheros, directorios y symlinks.
 - Cabeceras ELF64 sintéticas: parseo, validación de máquina/tipo/tamaños,
   segmentos `PT_LOAD`, rangos de fichero, alineación y entrada mapeada.
+- Carga ELF64 con `SegmentSink`: dos `PT_LOAD`, copia de `p_filesz`, puesta a
+  cero del `.bss`, retorno de `e_entry`, `ET_EXEC` y `ET_DYN`, y rechazo de
+  offsets fuera de rango o con desbordamiento antes de escribir.
 - Helpers de texto con casos UTF-8 y de números con prefijos y overflow.
 - Terminal con wrapping diferido, salto de línea, scroll, anillo de scrollback
   acotado y SGR básico (negrita, atenuado, inverso, 16 colores).
@@ -71,7 +81,7 @@ cargo clippy -p kernel-libs --all-targets --offline -- -D warnings
 - Cursor addressing y borrado de pantalla/línea (`ESC [ ... H/J/K`).
 - Colores indexados (256) y secuencias `38;5;n` / `38;2;r;g;b`.
 - Validación de `PT_INTERP`/`PT_TLS` y de `e_entry` para `ET_DYN`.
-- Integración con el cargador real de `kernel`.
+- Integrar `load_segments` con el mapeo de páginas del cargador de `kernel`.
 
 ## License
 
@@ -79,5 +89,6 @@ GPL-3.0-or-later. Copyright (C) 2026 xscriptor <x@xscriptor.com>. See `LICENSE`.
 
 ## Workspace
 
-This repository is part of the Kavrion kernel workspace. Cross-repo crates use
-sibling path dependencies (`../kernel-*`); check out the full workspace to build.
+This repository is part of the Kavrion kernel workspace. The crate has no
+cross-repo dependencies; check out the full workspace to run `cargo test` from
+the workspace root.
