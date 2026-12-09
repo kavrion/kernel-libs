@@ -1,52 +1,221 @@
 # kernel-libs — documentación
 
-`kernel-libs` agrupa lógica pura y reutilizable del kernel: parser y
-constructor de initramfs cpio `newc`, parser/validador/cargador ELF64, helpers
-de texto UTF-8 y un modelo de terminal con scrollback y SGR básico. No toca
-hardware, no hace syscalls y no depende de ningún crate.
+`docs/` es el portal de navegación de las librerías puras del kernel Kavrion.
+`kernel-libs` agrupa lógica reutilizable que no necesita privilegios ni
+hardware: cpio `newc` para initramfs, parser/validador/cargador ELF64, helpers
+de texto UTF-8 y un modelo de terminal con scrollback y SGR básico.
 
-## Estado
+La carpeta separa tres responsabilidades: este índice (navegación),
+`tecnica.md` (diseño, validaciones y errores) y `estructura.md` (árbol, límites
+y dónde añadir módulos). El código está en `src/`; los 46 tests de host viven en
+`#[cfg(test)] mod tests` dentro de cada módulo. No hay carpeta `tests/` ni tests
+de guest en este repo.
 
-- `#![no_std]` fuera de tests, con `alloc` para las estructuras dinámicas.
-- `#![forbid(unsafe_code)]`; ningún `unsafe` en el crate.
-- Sin dependencias externas; compila para host y para `x86_64-unknown-none`.
-- 46 tests de host: 14 de cpio, 16 de ELF, 9 de terminal y 7 de texto.
-- Implementado y probado en host; la integración con el cargador de `kernel`
-  sigue siendo el siguiente paso.
+## Cómo usar esta carpeta
 
-Limitaciones conocidas: cpio solo soporta `newc` `070701` (no CRC `070702`),
-nombres UTF-8 y tamaños de 32 bits; ELF cubre `ET_EXEC`/`ET_DYN` x86_64 con
-`PT_LOAD`; terminal usa un `char` por celda, sin `CUP`/`ED`/`EL` ni colores de
-256.
+| Necesitas | Empieza por | Después |
+|---|---|---|
+| Entender el alcance y las interfaces | `../README.md` | `tecnica.md` §1 y §6 |
+| Parsear o construir un initramfs cpio | `tecnica.md` §4 | [`../src/cpio.rs`](../src/cpio.rs) |
+| Validar o cargar un ELF64 | `tecnica.md` §2 | [`../src/elf.rs`](../src/elf.rs) |
+| Manejar texto UTF-8 o números | `tecnica.md` §3 | [`../src/text.rs`](../src/text.rs) |
+| Modelar pantalla, scrollback o SGR | `tecnica.md` §5 | [`../src/term.rs`](../src/term.rs) |
+| Añadir un módulo o variante | `estructura.md` §3 | Tests del módulo |
+| Saber qué falta o qué es deuda | `tecnica.md` §8 | Este documento, sección de límites |
 
-## Índice
+Regla de lectura: `docs/README.md` orienta; `tecnica.md` define el contrato de
+cada parser; `estructura.md` explica el mapa físico y los límites de tamaño. No
+copies aquí tablas completas de errores ni el árbol de archivos.
 
-| Documento | Qué contiene |
-|---|---|
-| [`../README.md`](../README.md) | Propósito, interfaces principales, estado, limitaciones y cómo probar. |
-| [`tecnica.md`](tecnica.md) | Diseño de cpio/ELF/text/term, validaciones, errores y cobertura de tests. |
-| [`estructura.md`](estructura.md) | Árbol, responsabilidad de cada archivo, dónde añadir módulos/tests y qué no debe entrar. |
+## Inventario de documentos
 
-## Por dónde empezar
+| Documento | Qué contiene | Cuándo usarlo | A quién sirve | Secciones clave |
+|---|---|---|---|---|
+| [`../README.md`](../README.md) | Propósito, interfaces principales, estado, limitaciones y comandos. | Primera lectura y consulta rápida de la API. | Implementador, reviewer, integrador. | Interfaces, Estado, Cómo probar |
+| [`tecnica.md`](tecnica.md) | Diseño de cpio, ELF, texto y terminal; validaciones, errores y cobertura. | Para tocar un formato, una validación o un caso de error. | Implementador y reviewer. | §2 ELF, §3 Texto, §4 Cpio, §5 Terminal, §7 Pruebas |
+| [`estructura.md`](estructura.md) | Árbol, responsabilidad de cada archivo, dónde añadir módulos/tests, deuda de tamaño y qué no debe entrar. | Antes de crear un módulo, mover código o añadir dependencias. | Implementador e integrador. | §2 Responsabilidad, §3 Dónde añadir, §4 Tests, §5 Qué no entra |
 
-1. Lee el README del repo para la visión de conjunto y las interfaces públicas.
-2. Usa `tecnica.md` si vas a tocar el formato cpio, la validación/carga ELF, el
-   modelo de terminal o los helpers de texto.
-3. Consulta `estructura.md` antes de añadir un módulo o mover código.
-4. Comprueba los cambios en host:
+El repo no tiene `tests/`, `benches/`, `examples/` ni binarios. La API pública
+se declara en [`../src/lib.rs`](../src/lib.rs); cada módulo es independiente y
+sin estado global.
 
-   ```bash
-   cargo test -p kernel-libs --offline
-   cargo clippy -p kernel-libs --all-targets --offline -- -D warnings
-   ```
+## Mapa orientado a tareas
 
-## Convenciones
+| Pregunta real | Documento y sección | Código | Test |
+|---|---|---|---|
+| ¿Cómo parseo un initramfs y busco una entrada? | `tecnica.md` §4.2-§4.3 | [`../src/cpio.rs`](../src/cpio.rs) (`CpioArchive::parse`, `find`) | `parses_synthetic_archive`, `parses_header_fields_and_padding` |
+| ¿Cómo construyo un cpio para un fixture? | `tecnica.md` §4.4 | [`../src/cpio.rs`](../src/cpio.rs) (`CpioBuilder`) | `builder_roundtrip`, `builder_assigns_distinct_inodes` |
+| ¿Qué error devuelve un cpio truncado o mal alineado? | `tecnica.md` §4.5 | [`../src/cpio.rs`](../src/cpio.rs) (`CpioError`) | `rejects_truncated_header`, `rejects_truncated_name_and_data`, `rejects_bad_alignment_padding` |
+| ¿Cómo valido un ELF antes de mapear páginas? | `tecnica.md` §2.3 | [`../src/elf.rs`](../src/elf.rs) (`validate`, `validate_image`) | `parses_and_validates_synthetic_exec`, `rejects_segment_outside_file`, `rejects_unmapped_entry` |
+| ¿Cómo cargo los `PT_LOAD` y pongo a cero el `.bss`? | `tecnica.md` §2.4 | [`../src/elf.rs`](../src/elf.rs) (`SegmentSink`, `load_segments`) | `loads_two_segments_and_zeroes_bss` |
+| ¿Se soportan `ET_DYN` y `PT_INTERP`? | `tecnica.md` §2.1 y §2.4 | [`../src/elf.rs`](../src/elf.rs); el bias e intérprete viven en `kernel/src/dynamic.rs` | `loads_et_dyn_images`, `rejects_non_executable_type` |
+| ¿Cómo se resuelven symlinks del cpio en `execve`? | `tecnica.md` §4.3 | [`../src/cpio.rs`](../src/cpio.rs) (`is_symlink`); `kernel/src/exec.rs` | `execve` tests, `ash-smoke.py` |
+| ¿Cómo trunco un texto sin partir un codepoint? | `tecnica.md` §3 | [`../src/text.rs`](../src/text.rs) (`truncate_at`) | `truncation_keeps_char_boundaries` |
+| ¿Cómo calculo el ancho de una cadena en terminal? | `tecnica.md` §3 | [`../src/text.rs`](../src/text.rs) (`char_width`, `display_width`) | `widths_cover_narrow_wide_and_combining` |
+| ¿Cómo parseo números con prefijo o separadores? | `tecnica.md` §3 | [`../src/text.rs`](../src/text.rs) (`parse_u64`) | `parses_numbers`, `rejects_invalid_numbers` |
+| ¿Cómo modelo scrollback y wrapping diferido? | `tecnica.md` §5.2 | [`../src/term.rs`](../src/term.rs) (`Terminal`) | Tests de `term` (9) |
+| ¿Qué secuencias SGR se interpretan y cuáles se ignoran? | `tecnica.md` §5.2 | [`../src/term.rs`](../src/term.rs) (`Sgr`, `AnsiColor`) | Tests de SGR y secuencias desconocidas |
+| ¿Dónde añado un módulo o una variante de formato? | `estructura.md` §3 | `../src/<dominio>.rs` | `#[cfg(test)] mod tests` |
+| ¿Por qué `cpio.rs` y `elf.rs` no deben crecer más? | `estructura.md` §3 "Deuda de modularización" | [`../src/cpio.rs`](../src/cpio.rs), [`../src/elf.rs`](../src/elf.rs) | Revisión de tamaño en CI |
+| ¿Qué usa el kernel de este crate hoy? | `tecnica.md` §8 | `kernel/src/user.rs`, `exec.rs`, `vfs.rs`, `dynamic.rs` | Smokes de arranque y ejecución |
 
-- Documentación en español; código, identificadores y comentarios técnicos en
-  inglés.
-- Sin `unsafe`, sin `unwrap`/`expect` fuera de tests y sin pánicos en parsers:
-  los errores se devuelven como `CpioError` o `ElfError`.
-- Los tests viven en `#[cfg(test)] mod tests` dentro de cada módulo; los e2e de
-  integración pertenecen a `kernel-tests`.
-- Un módulo que supere el límite blando de 600 líneas se divide en una carpeta
-  de dominio con `mod.rs` y submódulos por responsabilidad.
+## Mapa de módulos y entry points
+
+| Módulo | Archivo(s) | Responsabilidad | API pública | Tests |
+|---|---|---|---|---|
+| Raíz | [`../src/lib.rs`](../src/lib.rs) | `no_std` fuera de tests, `alloc`, `forbid(unsafe_code)` y declaración de módulos. | `cpio`, `elf`, `term`, `text` | 0 |
+| `cpio` | [`../src/cpio.rs`](../src/cpio.rs) | Parser y constructor `newc` (`070701`): cabecera de 110 bytes, nombres NUL/UTF-8, alineación a 4 y trailer. | `CpioArchive::{parse, entries, find, len, is_empty}`, `CpioEntry`, `CpioBuilder`, `CpioError`, `MAGIC`, `HEADER_SIZE`, `S_IF*`, `DEFAULT_*_MODE` | 14 |
+| `elf` | [`../src/elf.rs`](../src/elf.rs) | Parser, validación y carga de segmentos ELF64 little-endian x86_64. | `Elf64Header::{parse, validate, validate_image, entry, program_header, program_headers, load_segments}`, `ProgramHeader`, `ProgramHeaders`, `SegmentSink`, `ElfError`, `ET_*`, `PT_*`, `PF_*` | 16 |
+| `text` | [`../src/text.rs`](../src/text.rs) | Helpers puros de UTF-8, ancho, truncado, espacios, números y escape. | `utf8_len`, `truncate_at`, `char_width`, `display_width`, `split_whitespace`, `parse_u64`, `escape`, `escape_into` | 7 |
+| `term` | [`../src/term.rs`](../src/term.rs) | Rejilla de pantalla, cursor, wrapping diferido, scroll, scrollback acotado y SGR básico. | `Terminal::{new, write_str, put_char, line, row_text, cursor, sgr, scrollback_len, scrollback_line, scrollback_lines}`, `Sgr`, `AnsiColor`, `TermError`, `TAB_STOP`, `MAX_CELLS` | 9 |
+
+Total: **46 tests de host** (14 cpio, 16 ELF, 9 terminal, 7 texto).
+
+## Superficie pública y contratos estables
+
+- El crate es `no_std` fuera de tests, usa `alloc` para las estructuras
+  dinámicas y declara `#![forbid(unsafe_code)]`. No tiene dependencias, ni
+  siquiera `kernel-abi`; compila aislado para host y para
+  `x86_64-unknown-none`.
+- `CpioArchive<'a>` presta nombres y datos del slice de entrada; solo la lista
+  de entradas usa `alloc`. El parser exige trailer, rechaza padding distinto de
+  cero, nombres no UTF-8 o con NUL interior y desbordamientos.
+- `CpioBuilder` escribe registros de forma incremental, asigna inodos desde 1 y
+  añade el trailer en `finish()`. Los modos por defecto están en
+  `DEFAULT_FILE_MODE`, `DEFAULT_DIR_MODE` y `DEFAULT_SYMLINK_MODE`.
+- `Elf64Header::validate_image` comprueba cabecera, tabla de segmentos, rangos
+  de fichero, alineación, al menos un `PT_LOAD` y que `e_entry` caiga en uno.
+  `load_segments` hace un preflight de todos los `PT_LOAD` antes de escribir:
+  una imagen malformada deja el sink intacto. Un error del sink detiene la carga,
+  pero no deshace las escrituras anteriores.
+- `SegmentSink` recibe `write(vaddr, data)` y `zero(vaddr, len)`. En `ET_DYN`,
+  `p_vaddr` y `e_entry` son relativos a la base de carga; aplicar el bias es
+  responsabilidad del sink o del loader que lo envuelve.
+- `Terminal` acota la rejilla a `MAX_CELLS` (1 048 576), usa un `char` por celda
+  y mantiene atributos SGR globales. Reconoce `ESC [ ... m` básico y consume sin
+  imprimir las secuencias CSI desconocidas y los colores extendidos.
+- `text` no asigna en las funciones de consulta; `parse_u64` acepta decimal,
+  `0x`, `0o`, `0b`, separadores `_` y rechaza signos, cadenas vacías y overflow.
+
+Ejemplo de lectura de un initramfs sin copiar los datos:
+
+```rust
+use kernel_libs::cpio::CpioArchive;
+
+fn init_bytes(image: &[u8]) -> Option<&[u8]> {
+    let archive = CpioArchive::parse(image).ok()?;
+    let entry = archive.find("init")?;
+    entry.is_file().then_some(entry.data)
+}
+```
+
+El préstamo es intencional: el cargador del kernel puede pasar el slice del
+initramfs y usar `entry.data` sin una copia intermedia.
+
+## Integración actual
+
+`kernel` es el único consumidor de este crate:
+
+- `kernel/src/user.rs` usa `CpioArchive` y `Elf64Header::load_segments` para
+  cargar `init` y construir el stack SysV.
+- `kernel/src/exec.rs` usa `CpioArchive` y `Elf64Header::parse` para resolver el
+  programa y sus symlinks antes de cargar la imagen.
+- `kernel/src/vfs.rs` usa `CpioArchive` para montar el initramfs read-only como
+  `CpioFs` en `/usr`, `/lib` y `/lib64`.
+- `kernel/src/dynamic.rs` usa los tipos y constantes ELF para `PT_INTERP`,
+  `ET_DYN`, auxv y el intérprete dinámico; la lógica de placement es del kernel,
+  no de `kernel-libs`.
+- `term` y `text` están implementados y probados, pero todavía no tienen un
+  consumidor dentro del kernel; son candidatos para la consola y el shell.
+
+La integración de cpio y ELF ya no es “trabajo futuro”: es parte del arranque y
+del camino de `execve` actual.
+
+## Tests y verificación
+
+| Tipo | Qué cubre | Comando |
+|---|---|---|
+| Host (46) | Cpio válido/truncado/padding/trailer, ELF sintético y carga, texto UTF-8/números y terminal/SGR. | `cargo test -p kernel-libs --offline` |
+| Compilación bare-metal | Que el crate compila sin `std` para el target del kernel. | `cargo check -p kernel-libs --target x86_64-unknown-none --offline` |
+| Lint | Ausencia de avisos en el crate y sus tests. | `cargo clippy -p kernel-libs --all-targets --offline -- -D warnings` |
+| Integración externa | Initramfs, `execve`, `CpioFs`, `ld.so`, bash y coreutils a través del kernel. | Smokes de `kernel-tests` |
+
+Comandos de integración, desde la raíz del workspace y con la imagen generada
+antes con `cargo xtask image`:
+
+```bash
+bash repos/kernel-tests/userland/build.sh
+./repos/kernel-tests/qemu/boot-smoke.sh esp
+python3 repos/kernel-tests/qemu/interactive-smoke.py esp
+python3 repos/kernel-tests/qemu/ash-smoke.py esp
+python3 repos/kernel-tests/qemu/bash-smoke.py esp
+python3 repos/kernel-tests/qemu/dyn-smoke.py esp
+python3 repos/kernel-tests/qemu/filemap-smoke.py esp
+```
+
+Los smokes de busybox/bash se saltan si falta el fixture correspondiente. Este
+repo no lanza QEMU; la cobertura de hardware y userland pertenece a
+`kernel-tests`.
+
+## Límites, deuda y próximos pasos
+
+- `cpio` solo soporta `newc` `070701`; no hay CRC `070702`. Los nombres deben ser
+  UTF-8 y los tamaños son de 32 bits por el formato. No se reconstruyen
+  hardlinks por `(dev, ino)` ni se modelan nodos de dispositivo.
+- `elf` cubre ELF64 little-endian x86_64, `ET_EXEC`/`ET_DYN` y `PT_LOAD`. No
+  procesa secciones, símbolos, relocaciones ni COW. `PT_INTERP`, `PT_TLS` y
+  `PT_GNU_STACK` se exponen como constantes/cabeceras, pero el cargador
+  dinámico completo vive en `kernel/src/dynamic.rs`.
+- `load_segments` no es transaccional: un error del sink deja las escrituras
+  anteriores hechas. El preflight evita los errores de formato, no los fallos de
+  mapeo del consumidor.
+- `term` usa un `char` por celda (los anchos ocupan una celda), no implementa
+  `CUP`/`ED`/`EL`, no soporta colores de 256/truecolor y mantiene los atributos
+  globales, no por celda.
+- `text` aproxima el ancho de terminal por rangos; no es un motor Unicode
+  completo.
+- Deuda de tamaño: `src/cpio.rs` (825 líneas) y `src/elf.rs` (827 líneas)
+  superan el límite duro de 800. Deben dividirse por responsabilidad antes de
+  añadir más código.
+- F2 en curso usa cpio y ELF en `CpioFs`, `execve` y el loader dinámico. F3
+  (ext4 RO, overlay, particiones) no pasa por este crate: vive en
+  `kernel-fs`/`libs/ext4-ro`. La consola y el shell aún no consumen `term` ni
+  `text`.
+
+## Documentos relacionados y reglas de dependencia
+
+Dentro del workspace, por nombre:
+
+- `kernel/README.md`: uso de cpio/ELF en `user`, `exec`, `vfs` y `dynamic`.
+- `kernel-fs/docs/README.md`: VFS y filesystems que consumen las entradas cpio
+  a través del kernel.
+- `kernel-tests/userland/README.md` y `kernel-tests/qemu/README.md`: fixtures
+  cpio/ELF y smokes de userland.
+- `kernel-meta/docs/16-roadmap-y-hitos.md`, `19-estandares-desarrollo.md` y
+  `22-f2-dinamico-mmap-ldso.md`: fases, checklist y contexto del loader
+  dinámico.
+- `libs/README.md`: convención de extracción de librerías puras y candidatos
+  fuera de este crate.
+
+Reglas de dependencia:
+
+```text
+kernel-libs -> (nada)
+kernel -> kernel-libs (cpio/ELF; term/text aún sin consumidor)
+```
+
+`kernel-libs` no depende de `kernel-abi`, `kernel-core`, `kernel-fs` ni de
+crates externos. No hay ciclos y el crate debe poder compilar y testear aislado.
+
+## Cómo mantener este índice
+
+1. Si añades, renombras o eliminas un documento, actualiza el inventario y el
+   mapa de tareas en el mismo cambio.
+2. Si añades un módulo, una variante de formato o un test relevante, actualiza
+   la tabla de módulos, el total de tests y la sección de límites.
+3. Si cambias el contrato de cpio/ELF, actualiza `tecnica.md` §2/§4, los tests
+   de casos válidos y truncados, y este índice.
+4. Si `term` o `text` empiezan a usarse en el kernel, actualiza la sección de
+   integración y los smokes asociados.
+5. Verifica los enlaces relativos (`../src/...`, `../README.md`, `tecnica.md`,
+   `estructura.md`). No uses rutas absolutas locales ni datos de entorno.
