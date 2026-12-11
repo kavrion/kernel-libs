@@ -8,9 +8,9 @@ pura: si algo necesita hardware, privilegios o estado global, no va aquí.
 
 ```text
 kernel-libs/
-├── Cargo.toml             # Crate no_std, edition 2024, GPL-3.0-or-later
+├── Cargo.toml             # Crate no_std, edition 2024, doble licencia GPL/comercial
 ├── README.md              # Propósito, API, estado y pruebas
-├── LICENSE                # GPL-3.0-or-later
+├── LICENSE                # Doble licencia GPL-3.0-or-later/comercial
 ├── NOTICE                 # Copyright y atribución
 ├── rust-toolchain.toml    # Toolchain 1.100.0 y targets del workspace
 ├── .gitignore             # Ignora target/
