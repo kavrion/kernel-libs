@@ -8,8 +8,9 @@ subcrate `kma/`, helpers de texto UTF-8 y un modelo de terminal con scrollback y
 SGR básico.
 
 La carpeta separa tres responsabilidades: este índice (navegación),
-`tecnica.md` (diseño, validaciones y errores) y `estructura.md` (árbol, límites
-y dónde añadir módulos). El código está en `src/`; los 61 tests de host viven en
+`tecnica.md` (índice de las páginas de diseño, validaciones y errores) y
+`estructura.md` (árbol, límites y dónde añadir módulos). El código está en
+`src/`; los 61 tests de host viven en
 `#[cfg(test)] mod tests` de cada módulo y en `src/pe/tests.rs`; el subcrate
 `kma/` añade 38 tests host propios. No hay tests de guest en este repo.
 
@@ -17,26 +18,33 @@ y dónde añadir módulos). El código está en `src/`; los 61 tests de host viv
 
 | Necesitas | Empieza por | Después |
 |---|---|---|
-| Entender el alcance y las interfaces | `../README.md` | `tecnica.md` §1 y §7 |
-| Parsear o construir un initramfs cpio | `tecnica.md` §4 | [`../src/cpio.rs`](../src/cpio.rs) |
-| Validar o cargar un ELF64 | `tecnica.md` §2 | [`../src/elf.rs`](../src/elf.rs) |
-| Localizar una sección del KBI en un PE cargado | `tecnica.md` §6 | [`../src/pe.rs`](../src/pe.rs) |
+| Entender el alcance y las interfaces | [`proposito-y-capa.md`](proposito-y-capa.md) | [`interfaces.md`](interfaces.md) y [`tecnica/05-errores-tests-estado.md`](tecnica/05-errores-tests-estado.md) §1 y §7 |
+| Parsear o construir un initramfs cpio | [`tecnica/01-cpio.md`](tecnica/01-cpio.md) §4 | [`../src/cpio.rs`](../src/cpio.rs) |
+| Validar o cargar un ELF64 | [`tecnica/02-elf.md`](tecnica/02-elf.md) §2 | [`../src/elf.rs`](../src/elf.rs) |
+| Localizar una sección del KBI en un PE cargado | [`tecnica/03-pe-kbi.md`](tecnica/03-pe-kbi.md) §6 | [`../src/pe.rs`](../src/pe.rs) |
 | Parsear o validar un módulo KMA | [`../kma/README.md`](../kma/README.md) | [`../kma/docs/tecnica.md`](../kma/docs/tecnica.md) |
-| Manejar texto UTF-8 o números | `tecnica.md` §3 | [`../src/text.rs`](../src/text.rs) |
-| Modelar pantalla, scrollback o SGR | `tecnica.md` §5 | [`../src/term.rs`](../src/term.rs) |
+| Manejar texto UTF-8 o números | [`tecnica/04-texto-terminal.md`](tecnica/04-texto-terminal.md) §3 | [`../src/text.rs`](../src/text.rs) |
+| Modelar pantalla, scrollback o SGR | [`tecnica/04-texto-terminal.md`](tecnica/04-texto-terminal.md) §5 | [`../src/term.rs`](../src/term.rs) |
 | Añadir un módulo o variante | `estructura.md` §3 | Tests del módulo |
-| Saber qué falta o qué es deuda | `tecnica.md` §9 | Este documento, sección de límites |
+| Saber qué falta o qué es deuda | [`tecnica/05-errores-tests-estado.md`](tecnica/05-errores-tests-estado.md) §9 | Este documento, sección de límites |
 
-Regla de lectura: `docs/README.md` orienta; `tecnica.md` define el contrato de
-cada parser; `estructura.md` explica el mapa físico y los límites de tamaño. No
-copies aquí tablas completas de errores ni el árbol de archivos.
+Regla de lectura: `docs/README.md` orienta; `tecnica.md` es el índice de las
+páginas que definen el contrato de cada parser; `estructura.md` explica el mapa
+físico y los límites de tamaño. No copies aquí tablas completas de errores ni
+el árbol de archivos.
 
 ## Inventario de documentos
 
 | Documento | Qué contiene | Cuándo usarlo | A quién sirve | Secciones clave |
 |---|---|---|---|---|
-| [`../README.md`](../README.md) | Propósito, interfaces principales, estado, limitaciones y comandos. | Primera lectura y consulta rápida de la API. | Implementador, reviewer, integrador. | Interfaces, Estado, Cómo probar |
-| [`tecnica.md`](tecnica.md) | Diseño de cpio, ELF, PE, texto y terminal; validaciones, errores y cobertura. | Para tocar un formato, una validación o un caso de error. | Implementador y reviewer. | §2 ELF, §3 Texto, §4 Cpio, §5 Terminal, §6 PE/KBI, §8 Pruebas |
+| [`../README.md`](../README.md) | Índice del repositorio | Enlaces a las páginas de `docs/` | Primera lectura | Enlaces |
+| [`proposito-y-capa.md`](proposito-y-capa.md) | Propósito, capa, dependencias y workspace. | Primera lectura del crate. | Implementador, reviewer, integrador. | Propósito, Capa, Dependencias |
+| [`interfaces.md`](interfaces.md) | Tabla de API por módulo (`cpio`, `elf`, `pe`, `kma`, `text`, `term`) y enlace al subcrate. | Para consultar la API pública. | Implementador e integrador. | Interfaces principales |
+| [`estado-y-roadmap.md`](estado-y-roadmap.md) | Estado, cobertura, limitaciones conocidas y próximos pasos. | Para revisar deuda o planificar cambios. | Implementador y reviewer. | Estado, Próximos pasos |
+| [`build-y-testing.md`](build-y-testing.md) | Comandos de test y clippy. | Antes de validar un cambio. | Implementador y CI. | Cómo probar |
+| [`licencia.md`](licencia.md) | Licencia doble y archivos de licencia. | Para distribución. | Integrador. | Licencia |
+| [`tecnica.md`](tecnica.md) | Índice de las páginas técnicas y regla de lectura. | Para localizar el contrato por tema. | Implementador y reviewer. | Tabla de páginas |
+| [`tecnica/01-cpio.md`](tecnica/01-cpio.md), [`02-elf.md`](tecnica/02-elf.md), [`03-pe-kbi.md`](tecnica/03-pe-kbi.md), [`04-texto-terminal.md`](tecnica/04-texto-terminal.md), [`05-errores-tests-estado.md`](tecnica/05-errores-tests-estado.md) | Contrato detallado por tema: cpio, ELF, PE/KBI, texto/terminal y estado. | Para tocar un formato, una validación o un caso de error. | Implementador y reviewer. | §1, §2, §3, §4, §5, §6, §7, §8, §9 |
 | [`estructura.md`](estructura.md) | Árbol, responsabilidad de cada archivo, dónde añadir módulos/tests, deuda de tamaño y qué no debe entrar. | Antes de crear un módulo, mover código o añadir dependencias. | Implementador e integrador. | §2 Responsabilidad, §3 Dónde añadir, §4 Tests, §5 Qué no entra |
 
 El repo no tiene `tests/`, `benches/`, `examples/` ni binarios. La API pública
@@ -47,23 +55,23 @@ sin estado global.
 
 | Pregunta real | Documento y sección | Código | Test |
 |---|---|---|---|
-| ¿Cómo parseo un initramfs y busco una entrada? | `tecnica.md` §4.2-§4.3 | [`../src/cpio.rs`](../src/cpio.rs) (`CpioArchive::parse`, `find`) | `parses_synthetic_archive`, `parses_header_fields_and_padding` |
-| ¿Cómo construyo un cpio para un fixture? | `tecnica.md` §4.4 | [`../src/cpio.rs`](../src/cpio.rs) (`CpioBuilder`) | `builder_roundtrip`, `builder_assigns_distinct_inodes` |
-| ¿Qué error devuelve un cpio truncado o mal alineado? | `tecnica.md` §4.5 | [`../src/cpio.rs`](../src/cpio.rs) (`CpioError`) | `rejects_truncated_header`, `rejects_truncated_name_and_data`, `rejects_bad_alignment_padding` |
-| ¿Cómo valido un ELF antes de mapear páginas? | `tecnica.md` §2.3 | [`../src/elf.rs`](../src/elf.rs) (`validate`, `validate_image`) | `parses_and_validates_synthetic_exec`, `rejects_segment_outside_file`, `rejects_unmapped_entry` |
-| ¿Cómo cargo los `PT_LOAD` y pongo a cero el `.bss`? | `tecnica.md` §2.4 | [`../src/elf.rs`](../src/elf.rs) (`SegmentSink`, `load_segments`) | `loads_two_segments_and_zeroes_bss` |
-| ¿Se soportan `ET_DYN` y `PT_INTERP`? | `tecnica.md` §2.1 y §2.4 | [`../src/elf.rs`](../src/elf.rs); el bias e intérprete viven en `kernel/src/dynamic.rs` | `loads_et_dyn_images`, `rejects_non_executable_type` |
-| ¿Cómo encuentro `.kavrion` en el PE cargado? | `tecnica.md` §6.2 | [`../src/pe.rs`](../src/pe.rs) (`PeImage::parse`, `find_section`) | `parses_pe32_plus_and_finds_embedded_section`, `parses_pe32_images` |
-| ¿Qué valida el parser PE antes de devolver un rango? | `tecnica.md` §6.3 | [`../src/pe.rs`](../src/pe.rs) (`PeError`, `SectionRange`) | `rejects_truncated_optional_header_and_section_table`, `rejects_section_outside_image`, `rejects_section_past_size_of_image` |
-| ¿Cómo se resuelven symlinks del cpio en `execve`? | `tecnica.md` §4.3 | [`../src/cpio.rs`](../src/cpio.rs) (`is_symlink`); `kernel/src/exec.rs` | `execve` tests, `ash-smoke.py` |
-| ¿Cómo trunco un texto sin partir un codepoint? | `tecnica.md` §3 | [`../src/text.rs`](../src/text.rs) (`truncate_at`) | `truncation_keeps_char_boundaries` |
-| ¿Cómo calculo el ancho de una cadena en terminal? | `tecnica.md` §3 | [`../src/text.rs`](../src/text.rs) (`char_width`, `display_width`) | `widths_cover_narrow_wide_and_combining` |
-| ¿Cómo parseo números con prefijo o separadores? | `tecnica.md` §3 | [`../src/text.rs`](../src/text.rs) (`parse_u64`) | `parses_numbers`, `rejects_invalid_numbers` |
-| ¿Cómo modelo scrollback y wrapping diferido? | `tecnica.md` §5.2 | [`../src/term.rs`](../src/term.rs) (`Terminal`) | Tests de `term` (9) |
-| ¿Qué secuencias SGR se interpretan y cuáles se ignoran? | `tecnica.md` §5.2 | [`../src/term.rs`](../src/term.rs) (`Sgr`, `AnsiColor`) | Tests de SGR y secuencias desconocidas |
+| ¿Cómo parseo un initramfs y busco una entrada? | [`tecnica/01-cpio.md`](tecnica/01-cpio.md) §4.2-§4.3 | [`../src/cpio.rs`](../src/cpio.rs) (`CpioArchive::parse`, `find`) | `parses_synthetic_archive`, `parses_header_fields_and_padding` |
+| ¿Cómo construyo un cpio para un fixture? | [`tecnica/01-cpio.md`](tecnica/01-cpio.md) §4.4 | [`../src/cpio.rs`](../src/cpio.rs) (`CpioBuilder`) | `builder_roundtrip`, `builder_assigns_distinct_inodes` |
+| ¿Qué error devuelve un cpio truncado o mal alineado? | [`tecnica/01-cpio.md`](tecnica/01-cpio.md) §4.5 | [`../src/cpio.rs`](../src/cpio.rs) (`CpioError`) | `rejects_truncated_header`, `rejects_truncated_name_and_data`, `rejects_bad_alignment_padding` |
+| ¿Cómo valido un ELF antes de mapear páginas? | [`tecnica/02-elf.md`](tecnica/02-elf.md) §2.3 | [`../src/elf.rs`](../src/elf.rs) (`validate`, `validate_image`) | `parses_and_validates_synthetic_exec`, `rejects_segment_outside_file`, `rejects_unmapped_entry` |
+| ¿Cómo cargo los `PT_LOAD` y pongo a cero el `.bss`? | [`tecnica/02-elf.md`](tecnica/02-elf.md) §2.4 | [`../src/elf.rs`](../src/elf.rs) (`SegmentSink`, `load_segments`) | `loads_two_segments_and_zeroes_bss` |
+| ¿Se soportan `ET_DYN` y `PT_INTERP`? | [`tecnica/02-elf.md`](tecnica/02-elf.md) §2.1 y §2.4 | [`../src/elf.rs`](../src/elf.rs); el bias e intérprete viven en `kernel/src/dynamic.rs` | `loads_et_dyn_images`, `rejects_non_executable_type` |
+| ¿Cómo encuentro `.kavrion` en el PE cargado? | [`tecnica/03-pe-kbi.md`](tecnica/03-pe-kbi.md) §6.2 | [`../src/pe.rs`](../src/pe.rs) (`PeImage::parse`, `find_section`) | `parses_pe32_plus_and_finds_embedded_section`, `parses_pe32_images` |
+| ¿Qué valida el parser PE antes de devolver un rango? | [`tecnica/03-pe-kbi.md`](tecnica/03-pe-kbi.md) §6.3 | [`../src/pe.rs`](../src/pe.rs) (`PeError`, `SectionRange`) | `rejects_truncated_optional_header_and_section_table`, `rejects_section_outside_image`, `rejects_section_past_size_of_image` |
+| ¿Cómo se resuelven symlinks del cpio en `execve`? | [`tecnica/01-cpio.md`](tecnica/01-cpio.md) §4.3 | [`../src/cpio.rs`](../src/cpio.rs) (`is_symlink`); `kernel/src/exec.rs` | `execve` tests, `ash-smoke.py` |
+| ¿Cómo trunco un texto sin partir un codepoint? | [`tecnica/04-texto-terminal.md`](tecnica/04-texto-terminal.md) §3 | [`../src/text.rs`](../src/text.rs) (`truncate_at`) | `truncation_keeps_char_boundaries` |
+| ¿Cómo calculo el ancho de una cadena en terminal? | [`tecnica/04-texto-terminal.md`](tecnica/04-texto-terminal.md) §3 | [`../src/text.rs`](../src/text.rs) (`char_width`, `display_width`) | `widths_cover_narrow_wide_and_combining` |
+| ¿Cómo parseo números con prefijo o separadores? | [`tecnica/04-texto-terminal.md`](tecnica/04-texto-terminal.md) §3 | [`../src/text.rs`](../src/text.rs) (`parse_u64`) | `parses_numbers`, `rejects_invalid_numbers` |
+| ¿Cómo modelo scrollback y wrapping diferido? | [`tecnica/04-texto-terminal.md`](tecnica/04-texto-terminal.md) §5.2 | [`../src/term.rs`](../src/term.rs) (`Terminal`) | Tests de `term` (9) |
+| ¿Qué secuencias SGR se interpretan y cuáles se ignoran? | [`tecnica/04-texto-terminal.md`](tecnica/04-texto-terminal.md) §5.2 | [`../src/term.rs`](../src/term.rs) (`Sgr`, `AnsiColor`) | Tests de SGR y secuencias desconocidas |
 | ¿Dónde añado un módulo o una variante de formato? | `estructura.md` §3 | `../src/<dominio>.rs` | `#[cfg(test)] mod tests` |
 | ¿Por qué `cpio.rs` y `elf.rs` no deben crecer más? | `estructura.md` §3 "Deuda de modularización" | [`../src/cpio.rs`](../src/cpio.rs), [`../src/elf.rs`](../src/elf.rs) | Revisión de tamaño en CI |
-| ¿Qué usa el kernel de este crate hoy? | `tecnica.md` §9 | `kernel/src/user.rs`, `exec.rs`, `vfs.rs`, `dynamic.rs`, `src/bin/uefi.rs` | Smokes de arranque, KBI y ejecución |
+| ¿Qué usa el kernel de este crate hoy? | [`tecnica/05-errores-tests-estado.md`](tecnica/05-errores-tests-estado.md) §9 | `kernel/src/user.rs`, `exec.rs`, `vfs.rs`, `dynamic.rs`, `src/bin/uefi.rs` | Smokes de arranque, KBI y ejecución |
 
 ## Mapa de módulos y entry points
 
@@ -215,7 +223,7 @@ repo no lanza QEMU; la cobertura de hardware y userland pertenece a
 
 Dentro del workspace, por nombre:
 
-- `kernel/README.md`: uso de cpio/ELF en `user`, `exec`, `vfs` y `dynamic`, y
+- `kernel/docs/` (portal en `kernel/docs/README.md`): uso de cpio/ELF en `user`, `exec`, `vfs` y `dynamic`, y
   de `pe` en el stub UEFI (`src/bin/uefi.rs`).
 - `kernel-fs/docs/README.md`: VFS y filesystems que consumen las entradas cpio
   a través del kernel.
@@ -243,12 +251,13 @@ crates externos. No hay ciclos y el crate debe poder compilar y testear aislado.
    mapa de tareas en el mismo cambio.
 2. Si añades un módulo, una variante de formato o un test relevante, actualiza
    la tabla de módulos, el total de tests y la sección de límites.
-3. Si cambias el contrato de cpio/ELF/PE, actualiza `tecnica.md` §2/§4/§6, los
-   tests de casos válidos y truncados, y este índice.
+3. Si cambias el contrato de cpio/ELF/PE, actualiza las páginas de `tecnica/`
+   §2/§4/§6, los tests de casos válidos y truncados, y este índice.
 4. Si el contrato del KBI cambia (nombre de sección, flags o VMA), actualiza
-   `tecnica.md` §6, `kernel-tests/qemu/build-kbi.sh` y la documentación de
-   `kernel`.
+   [`tecnica/03-pe-kbi.md`](tecnica/03-pe-kbi.md) §6,
+   `kernel-tests/qemu/build-kbi.sh` y la documentación de `kernel`.
 5. Si `term` o `text` empiezan a usarse en el kernel, actualiza la sección de
    integración y los smokes asociados.
 6. Verifica los enlaces relativos (`../src/...`, `../README.md`, `tecnica.md`,
-   `estructura.md`). No uses rutas absolutas locales ni datos de entorno.
+   `tecnica/`, `estructura.md`). No uses rutas absolutas locales ni datos de
+   entorno.
