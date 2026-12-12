@@ -5,6 +5,7 @@
 //!
 //! - [`cpio`]: newc cpio parser and builder for initramfs images.
 //! - [`elf`]: minimal ELF64 parser and validator for the `execve` path.
+//! - [`pe`]: minimal PE/COFF reader for the loaded UEFI image and the KBI.
 //! - [`text`]: UTF-8 aware text helpers.
 //! - [`term`]: terminal screen model with scrollback and basic SGR parsing.
 #![cfg_attr(not(test), no_std)]
@@ -14,5 +15,6 @@ extern crate alloc;
 
 pub mod cpio;
 pub mod elf;
+pub mod pe;
 pub mod term;
 pub mod text;
