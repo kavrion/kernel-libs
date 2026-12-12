@@ -1,0 +1,17 @@
+[package]
+name = "kma"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "GPL-3.0-or-later OR LicenseRef-Kavrion-Commercial"
+description = "Host-testable parser and validator for the Kavrion Module ABI (KMA) ELF64 modules."
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+todo = "deny"
+unimplemented = "deny"

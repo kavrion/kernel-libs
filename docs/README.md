@@ -2,26 +2,30 @@
 
 `docs/` es el portal de navegación de las librerías puras del kernel Kavrion.
 `kernel-libs` agrupa lógica reutilizable que no necesita privilegios ni
-hardware: cpio `newc` para initramfs, parser/validador/cargador ELF64, helpers
-de texto UTF-8 y un modelo de terminal con scrollback y SGR básico.
+hardware: cpio `newc` para initramfs, parser/validador/cargador ELF64,
+lector PE/COFF para el initramfs embebido del KBI, parser/validador KMA en el
+subcrate `kma/`, helpers de texto UTF-8 y un modelo de terminal con scrollback y
+SGR básico.
 
 La carpeta separa tres responsabilidades: este índice (navegación),
 `tecnica.md` (diseño, validaciones y errores) y `estructura.md` (árbol, límites
-y dónde añadir módulos). El código está en `src/`; los 46 tests de host viven en
-`#[cfg(test)] mod tests` dentro de cada módulo. No hay carpeta `tests/` ni tests
-de guest en este repo.
+y dónde añadir módulos). El código está en `src/`; los 61 tests de host viven en
+`#[cfg(test)] mod tests` de cada módulo y en `src/pe/tests.rs`; el subcrate
+`kma/` añade 38 tests host propios. No hay tests de guest en este repo.
 
 ## Cómo usar esta carpeta
 
 | Necesitas | Empieza por | Después |
 |---|---|---|
-| Entender el alcance y las interfaces | `../README.md` | `tecnica.md` §1 y §6 |
+| Entender el alcance y las interfaces | `../README.md` | `tecnica.md` §1 y §7 |
 | Parsear o construir un initramfs cpio | `tecnica.md` §4 | [`../src/cpio.rs`](../src/cpio.rs) |
 | Validar o cargar un ELF64 | `tecnica.md` §2 | [`../src/elf.rs`](../src/elf.rs) |
+| Localizar una sección del KBI en un PE cargado | `tecnica.md` §6 | [`../src/pe.rs`](../src/pe.rs) |
+| Parsear o validar un módulo KMA | [`../kma/README.md`](../kma/README.md) | [`../kma/docs/tecnica.md`](../kma/docs/tecnica.md) |
 | Manejar texto UTF-8 o números | `tecnica.md` §3 | [`../src/text.rs`](../src/text.rs) |
 | Modelar pantalla, scrollback o SGR | `tecnica.md` §5 | [`../src/term.rs`](../src/term.rs) |
 | Añadir un módulo o variante | `estructura.md` §3 | Tests del módulo |
-| Saber qué falta o qué es deuda | `tecnica.md` §8 | Este documento, sección de límites |
+| Saber qué falta o qué es deuda | `tecnica.md` §9 | Este documento, sección de límites |
 
 Regla de lectura: `docs/README.md` orienta; `tecnica.md` define el contrato de
 cada parser; `estructura.md` explica el mapa físico y los límites de tamaño. No
@@ -32,7 +36,7 @@ copies aquí tablas completas de errores ni el árbol de archivos.
 | Documento | Qué contiene | Cuándo usarlo | A quién sirve | Secciones clave |
 |---|---|---|---|---|
 | [`../README.md`](../README.md) | Propósito, interfaces principales, estado, limitaciones y comandos. | Primera lectura y consulta rápida de la API. | Implementador, reviewer, integrador. | Interfaces, Estado, Cómo probar |
-| [`tecnica.md`](tecnica.md) | Diseño de cpio, ELF, texto y terminal; validaciones, errores y cobertura. | Para tocar un formato, una validación o un caso de error. | Implementador y reviewer. | §2 ELF, §3 Texto, §4 Cpio, §5 Terminal, §7 Pruebas |
+| [`tecnica.md`](tecnica.md) | Diseño de cpio, ELF, PE, texto y terminal; validaciones, errores y cobertura. | Para tocar un formato, una validación o un caso de error. | Implementador y reviewer. | §2 ELF, §3 Texto, §4 Cpio, §5 Terminal, §6 PE/KBI, §8 Pruebas |
 | [`estructura.md`](estructura.md) | Árbol, responsabilidad de cada archivo, dónde añadir módulos/tests, deuda de tamaño y qué no debe entrar. | Antes de crear un módulo, mover código o añadir dependencias. | Implementador e integrador. | §2 Responsabilidad, §3 Dónde añadir, §4 Tests, §5 Qué no entra |
 
 El repo no tiene `tests/`, `benches/`, `examples/` ni binarios. La API pública
@@ -49,6 +53,8 @@ sin estado global.
 | ¿Cómo valido un ELF antes de mapear páginas? | `tecnica.md` §2.3 | [`../src/elf.rs`](../src/elf.rs) (`validate`, `validate_image`) | `parses_and_validates_synthetic_exec`, `rejects_segment_outside_file`, `rejects_unmapped_entry` |
 | ¿Cómo cargo los `PT_LOAD` y pongo a cero el `.bss`? | `tecnica.md` §2.4 | [`../src/elf.rs`](../src/elf.rs) (`SegmentSink`, `load_segments`) | `loads_two_segments_and_zeroes_bss` |
 | ¿Se soportan `ET_DYN` y `PT_INTERP`? | `tecnica.md` §2.1 y §2.4 | [`../src/elf.rs`](../src/elf.rs); el bias e intérprete viven en `kernel/src/dynamic.rs` | `loads_et_dyn_images`, `rejects_non_executable_type` |
+| ¿Cómo encuentro `.kavrion` en el PE cargado? | `tecnica.md` §6.2 | [`../src/pe.rs`](../src/pe.rs) (`PeImage::parse`, `find_section`) | `parses_pe32_plus_and_finds_embedded_section`, `parses_pe32_images` |
+| ¿Qué valida el parser PE antes de devolver un rango? | `tecnica.md` §6.3 | [`../src/pe.rs`](../src/pe.rs) (`PeError`, `SectionRange`) | `rejects_truncated_optional_header_and_section_table`, `rejects_section_outside_image`, `rejects_section_past_size_of_image` |
 | ¿Cómo se resuelven symlinks del cpio en `execve`? | `tecnica.md` §4.3 | [`../src/cpio.rs`](../src/cpio.rs) (`is_symlink`); `kernel/src/exec.rs` | `execve` tests, `ash-smoke.py` |
 | ¿Cómo trunco un texto sin partir un codepoint? | `tecnica.md` §3 | [`../src/text.rs`](../src/text.rs) (`truncate_at`) | `truncation_keeps_char_boundaries` |
 | ¿Cómo calculo el ancho de una cadena en terminal? | `tecnica.md` §3 | [`../src/text.rs`](../src/text.rs) (`char_width`, `display_width`) | `widths_cover_narrow_wide_and_combining` |
@@ -57,19 +63,20 @@ sin estado global.
 | ¿Qué secuencias SGR se interpretan y cuáles se ignoran? | `tecnica.md` §5.2 | [`../src/term.rs`](../src/term.rs) (`Sgr`, `AnsiColor`) | Tests de SGR y secuencias desconocidas |
 | ¿Dónde añado un módulo o una variante de formato? | `estructura.md` §3 | `../src/<dominio>.rs` | `#[cfg(test)] mod tests` |
 | ¿Por qué `cpio.rs` y `elf.rs` no deben crecer más? | `estructura.md` §3 "Deuda de modularización" | [`../src/cpio.rs`](../src/cpio.rs), [`../src/elf.rs`](../src/elf.rs) | Revisión de tamaño en CI |
-| ¿Qué usa el kernel de este crate hoy? | `tecnica.md` §8 | `kernel/src/user.rs`, `exec.rs`, `vfs.rs`, `dynamic.rs` | Smokes de arranque y ejecución |
+| ¿Qué usa el kernel de este crate hoy? | `tecnica.md` §9 | `kernel/src/user.rs`, `exec.rs`, `vfs.rs`, `dynamic.rs`, `src/bin/uefi.rs` | Smokes de arranque, KBI y ejecución |
 
 ## Mapa de módulos y entry points
 
 | Módulo | Archivo(s) | Responsabilidad | API pública | Tests |
 |---|---|---|---|---|
-| Raíz | [`../src/lib.rs`](../src/lib.rs) | `no_std` fuera de tests, `alloc`, `forbid(unsafe_code)` y declaración de módulos. | `cpio`, `elf`, `term`, `text` | 0 |
+| Raíz | [`../src/lib.rs`](../src/lib.rs) | `no_std` fuera de tests, `alloc`, `forbid(unsafe_code)` y declaración de módulos. | `cpio`, `elf`, `pe`, `term`, `text` | 0 |
 | `cpio` | [`../src/cpio.rs`](../src/cpio.rs) | Parser y constructor `newc` (`070701`): cabecera de 110 bytes, nombres NUL/UTF-8, alineación a 4 y trailer. | `CpioArchive::{parse, entries, find, len, is_empty}`, `CpioEntry`, `CpioBuilder`, `CpioError`, `MAGIC`, `HEADER_SIZE`, `S_IF*`, `DEFAULT_*_MODE` | 14 |
 | `elf` | [`../src/elf.rs`](../src/elf.rs) | Parser, validación y carga de segmentos ELF64 little-endian x86_64. | `Elf64Header::{parse, validate, validate_image, entry, program_header, program_headers, load_segments}`, `ProgramHeader`, `ProgramHeaders`, `SegmentSink`, `ElfError`, `ET_*`, `PT_*`, `PF_*` | 16 |
+| `pe` | [`../src/pe.rs`](../src/pe.rs) y [`../src/pe/tests.rs`](../src/pe/tests.rs) | Parser PE/COFF de imágenes cargadas: cabeceras DOS/PE/optional, tabla de secciones y búsqueda por nombre con límites de RVA y tamaño. | `PeImage::{parse, find_section, section, sections, bytes, image_base, size_of_image, section_alignment, file_alignment, machine, section_count, is_pe32_plus}`, `SectionHeader`, `SectionRange`, `Sections`, `PeError`, `KAVRION_INITRD_SECTION` | 15 |
 | `text` | [`../src/text.rs`](../src/text.rs) | Helpers puros de UTF-8, ancho, truncado, espacios, números y escape. | `utf8_len`, `truncate_at`, `char_width`, `display_width`, `split_whitespace`, `parse_u64`, `escape`, `escape_into` | 7 |
 | `term` | [`../src/term.rs`](../src/term.rs) | Rejilla de pantalla, cursor, wrapping diferido, scroll, scrollback acotado y SGR básico. | `Terminal::{new, write_str, put_char, line, row_text, cursor, sgr, scrollback_len, scrollback_line, scrollback_lines}`, `Sgr`, `AnsiColor`, `TermError`, `TAB_STOP`, `MAX_CELLS` | 9 |
 
-Total: **46 tests de host** (14 cpio, 16 ELF, 9 terminal, 7 texto).
+Total: **61 tests de host** (15 PE, 14 cpio, 16 ELF, 9 terminal, 7 texto).
 
 ## Superficie pública y contratos estables
 
@@ -91,6 +98,14 @@ Total: **46 tests de host** (14 cpio, 16 ELF, 9 terminal, 7 texto).
 - `SegmentSink` recibe `write(vaddr, data)` y `zero(vaddr, len)`. En `ET_DYN`,
   `p_vaddr` y `e_entry` son relativos a la base de carga; aplicar el bias es
   responsabilidad del sink o del loader que lo envuelve.
+- `PeImage::parse` valida `MZ`, la firma PE, el optional header PE32/PE32+,
+  `SectionAlignment`/`FileAlignment` y la tabla completa de secciones.
+  `find_section` compara el campo de ocho bytes (con cola de ceros) y devuelve
+  `SectionRange { rva, offset, size }`; `size` es `VirtualSize` o
+  `SizeOfRawData` si el primero es cero. El rango se rechaza si `RVA + size`
+  sale de `SizeOfImage` o del slice cargado. `KAVRION_INITRD_SECTION` es
+  `.kavrion`, el nombre que cabe en el campo PE para el lógico
+  `.kavrion.initrd`.
 - `Terminal` acota la rejilla a `MAX_CELLS` (1 048 576), usa un `char` por celda
   y mantiene atributos SGR globales. Reconoce `ESC [ ... m` básico y consume sin
   imprimir las secuencias CSI desconocidas y los colores extendidos.
@@ -125,6 +140,9 @@ initramfs y usar `entry.data` sin una copia intermedia.
 - `kernel/src/dynamic.rs` usa los tipos y constantes ELF para `PT_INTERP`,
   `ET_DYN`, auxv y el intérprete dinámico; la lógica de placement es del kernel,
   no de `kernel-libs`.
+- `kernel/src/bin/uefi.rs` usa `PeImage::parse` y `KAVRION_INITRD_SECTION`
+  sobre su propio rango `LoadedImage` para preferir el initramfs embebido del
+  KBI; si no hay sección, cae al fichero `EFI\BOOT\initramfs.cpio`.
 - `term` y `text` están implementados y probados, pero todavía no tienen un
   consumidor dentro del kernel; son candidatos para la consola y el shell.
 
@@ -135,7 +153,7 @@ del camino de `execve` actual.
 
 | Tipo | Qué cubre | Comando |
 |---|---|---|
-| Host (46) | Cpio válido/truncado/padding/trailer, ELF sintético y carga, texto UTF-8/números y terminal/SGR. | `cargo test -p kernel-libs --offline` |
+| Host (61) | Cpio válido/truncado/padding/trailer, ELF sintético y carga, PE32/PE32+ con secciones y errores, texto UTF-8/números y terminal/SGR. | `cargo test -p kernel-libs --offline` |
 | Compilación bare-metal | Que el crate compila sin `std` para el target del kernel. | `cargo check -p kernel-libs --target x86_64-unknown-none --offline` |
 | Lint | Ausencia de avisos en el crate y sus tests. | `cargo clippy -p kernel-libs --all-targets --offline -- -D warnings` |
 | Integración externa | Initramfs, `execve`, `CpioFs`, `ld.so`, bash y coreutils a través del kernel. | Smokes de `kernel-tests` |
@@ -146,6 +164,11 @@ antes con `cargo xtask image`:
 ```bash
 bash repos/kernel-tests/userland/build.sh
 ./repos/kernel-tests/qemu/boot-smoke.sh esp
+./repos/kernel-tests/qemu/build-kbi.sh esp/EFI/BOOT/BOOTX64.EFI \
+  repos/kernel-tests/userland/build/initramfs.cpio /tmp/kbi.efi
+mkdir -p /tmp/kbi-esp/EFI/BOOT
+cp /tmp/kbi.efi /tmp/kbi-esp/EFI/BOOT/BOOTX64.EFI
+./repos/kernel-tests/qemu/boot-smoke.sh /tmp/kbi-esp   # solo el KBI, sin cpio externo
 python3 repos/kernel-tests/qemu/interactive-smoke.py esp
 python3 repos/kernel-tests/qemu/ash-smoke.py esp
 python3 repos/kernel-tests/qemu/bash-smoke.py esp
@@ -169,6 +192,11 @@ repo no lanza QEMU; la cobertura de hardware y userland pertenece a
 - `load_segments` no es transaccional: un error del sink deja las escrituras
   anteriores hechas. El preflight evita los errores de formato, no los fallos de
   mapeo del consumidor.
+- `pe` direcciona imágenes ya cargadas en memoria: usa RVA y `VirtualSize`, no
+  `PointerToRawData`, así que no sirve para leer un PE directamente del
+  filesystem. No procesa relocaciones, símbolos ni la tabla de strings COFF;
+  el nombre lógico `.kavrion.initrd` se guarda truncado como `.kavrion` porque
+  el campo PE es de ocho bytes.
 - `term` usa un `char` por celda (los anchos ocupan una celda), no implementa
   `CUP`/`ED`/`EL`, no soporta colores de 256/truecolor y mantiene los atributos
   globales, no por celda.
@@ -176,21 +204,23 @@ repo no lanza QEMU; la cobertura de hardware y userland pertenece a
   completo.
 - Deuda de tamaño: `src/cpio.rs` (825 líneas) y `src/elf.rs` (827 líneas)
   superan el límite duro de 800. Deben dividirse por responsabilidad antes de
-  añadir más código.
-- F2 en curso usa cpio y ELF en `CpioFs`, `execve` y el loader dinámico. F3
-  (ext4 RO, overlay, particiones) no pasa por este crate: vive en
-  `kernel-fs`/`libs/ext4-ro`. La consola y el shell aún no consumen `term` ni
-  `text`.
+  añadir más código. `src/pe.rs` queda en 421 líneas y sus tests en
+  `src/pe/tests.rs` (342), dentro del límite blando.
+- F2 en curso usa cpio y ELF en `CpioFs`, `execve` y el loader dinámico; el
+  stub UEFI usa `pe` para el KBI. F3 (ext4 RO, overlay, particiones) no pasa
+  por este crate: vive en `kernel-fs`/`libs/ext4-ro`. La consola y el shell aún
+  no consumen `term` ni `text`.
 
 ## Documentos relacionados y reglas de dependencia
 
 Dentro del workspace, por nombre:
 
-- `kernel/README.md`: uso de cpio/ELF en `user`, `exec`, `vfs` y `dynamic`.
+- `kernel/README.md`: uso de cpio/ELF en `user`, `exec`, `vfs` y `dynamic`, y
+  de `pe` en el stub UEFI (`src/bin/uefi.rs`).
 - `kernel-fs/docs/README.md`: VFS y filesystems que consumen las entradas cpio
   a través del kernel.
 - `kernel-tests/userland/README.md` y `kernel-tests/qemu/README.md`: fixtures
-  cpio/ELF y smokes de userland.
+  cpio/ELF, constructor KBI (`build-kbi.sh`) y smokes de userland.
 - `kernel-meta/docs/16-roadmap-y-hitos.md`, `19-estandares-desarrollo.md` y
   `22-f2-dinamico-mmap-ldso.md`: fases, checklist y contexto del loader
   dinámico.
@@ -201,7 +231,7 @@ Reglas de dependencia:
 
 ```text
 kernel-libs -> (nada)
-kernel -> kernel-libs (cpio/ELF; term/text aún sin consumidor)
+kernel -> kernel-libs (cpio/ELF en userland; pe en el stub UEFI; term/text aún sin consumidor)
 ```
 
 `kernel-libs` no depende de `kernel-abi`, `kernel-core`, `kernel-fs` ni de
@@ -213,9 +243,12 @@ crates externos. No hay ciclos y el crate debe poder compilar y testear aislado.
    mapa de tareas en el mismo cambio.
 2. Si añades un módulo, una variante de formato o un test relevante, actualiza
    la tabla de módulos, el total de tests y la sección de límites.
-3. Si cambias el contrato de cpio/ELF, actualiza `tecnica.md` §2/§4, los tests
-   de casos válidos y truncados, y este índice.
-4. Si `term` o `text` empiezan a usarse en el kernel, actualiza la sección de
+3. Si cambias el contrato de cpio/ELF/PE, actualiza `tecnica.md` §2/§4/§6, los
+   tests de casos válidos y truncados, y este índice.
+4. Si el contrato del KBI cambia (nombre de sección, flags o VMA), actualiza
+   `tecnica.md` §6, `kernel-tests/qemu/build-kbi.sh` y la documentación de
+   `kernel`.
+5. Si `term` o `text` empiezan a usarse en el kernel, actualiza la sección de
    integración y los smokes asociados.
-5. Verifica los enlaces relativos (`../src/...`, `../README.md`, `tecnica.md`,
+6. Verifica los enlaces relativos (`../src/...`, `../README.md`, `tecnica.md`,
    `estructura.md`). No uses rutas absolutas locales ni datos de entorno.
