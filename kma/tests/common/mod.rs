@@ -21,9 +21,9 @@ pub const SHF_TLS: u64 = 0x400;
 
 const STB_LOCAL: u8 = 0;
 const STB_GLOBAL: u8 = 1;
-const STT_NOTYPE: u8 = 0;
-const STT_OBJECT: u8 = 1;
-const STT_FUNC: u8 = 2;
+pub const STT_NOTYPE: u8 = 0;
+pub const STT_OBJECT: u8 = 1;
+pub const STT_FUNC: u8 = 2;
 
 #[derive(Clone)]
 pub struct MetaSpec {
@@ -233,6 +233,8 @@ pub struct FixtureOptions {
     pub text_flags: u64,
     pub text: Vec<u8>,
     pub relocations: Vec<RelocSpec>,
+    pub import_name: String,
+    pub import_kind: u8,
 }
 
 impl Default for FixtureOptions {
@@ -243,6 +245,8 @@ impl Default for FixtureOptions {
             text_flags: SHF_ALLOC | SHF_EXECINSTR,
             text: vec![0xE8, 0, 0, 0, 0, 0x90, 0x90, 0xC3],
             relocations: Vec::new(),
+            import_name: String::from("kma_import"),
+            import_kind: STT_NOTYPE,
         }
     }
 }
@@ -394,7 +398,7 @@ pub fn build(options: &FixtureOptions) -> Fixture {
 
     let mut strtab = vec![0u8];
     let kma_module_name = string_offset(&mut strtab, "kma_module");
-    let kma_import_name = string_offset(&mut strtab, "kma_import");
+    let kma_import_name = string_offset(&mut strtab, &options.import_name);
     let kma_entry_name = string_offset(&mut strtab, "kma_entry");
     let strtab_index = sections.len();
     sections.push(plain(".strtab", SHT_STRTAB, 0, strtab, 1));
@@ -414,7 +418,7 @@ pub fn build(options: &FixtureOptions) -> Fixture {
         &mut symtab,
         kma_import_name,
         STB_GLOBAL,
-        STT_NOTYPE,
+        options.import_kind,
         0,
         0,
         0,

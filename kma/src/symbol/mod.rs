@@ -6,7 +6,10 @@ mod resolve;
 mod table;
 
 pub use reloc::{RelocKind, Relocation};
-pub use resolve::{ExportKind, Import, ResolveReport, SectionPlacement};
+pub use resolve::{ExportKind, Import, KmaExport, ResolveReport, SectionPlacement};
 pub use table::{Symbol, SymbolBinding, SymbolKind, SymbolSection, SymbolTable, SymbolVisibility};
 
-pub(crate) use resolve::{check_imports, resolve_relocations};
+pub(crate) use resolve::{
+    bind_imports, check_imports, check_imports_against, check_imports_versioned,
+    resolve_relocations,
+};

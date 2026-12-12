@@ -1,11 +1,34 @@
 // SPDX-License-Identifier: GPL-3.0-or-later OR LicenseRef-Kavrion-Commercial
 // Copyright (C) 2026 Kavrion - X - Xscriptor
 
+use alloc::vec::Vec;
+
 use crate::KmaError;
 use crate::elf::Section;
 
 use super::reloc::{RelocKind, Relocation};
 use super::table::{SymbolKind, SymbolSection, SymbolTable};
+
+/// A kernel export available to modules.
+///
+/// The layout lives in this crate so [`Module::check_imports_against`] can
+/// consume it. `kernel_core::kma` re-exports the type and builds the default
+/// kernel table with `DEFAULT_EXPORTS`.
+///
+/// `version` is the FNV-1a 32-bit hash of the frozen symbol signature (see
+/// [`crate::symbol_version`]). The loader resolves every undefined relocation
+/// symbol against a table of these entries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KmaExport {
+    /// Symbol name as it appears in the module symbol table.
+    pub name: &'static str,
+    /// FNV-1a hash of the frozen signature.
+    pub version: u32,
+    /// Export kind used for compatibility checks.
+    pub kind: ExportKind,
+    /// Runtime address of the exported function or data object.
+    pub addr: u64,
+}
 
 /// A kernel export available to modules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,13 +37,25 @@ pub struct Import<'a> {
     pub name: &'a str,
     /// FNV-1a hash of the frozen signature, carried for loader/policy checks.
     ///
-    /// KMA v1 symbols do not encode a required version, so this parser does
-    /// not compare it.
+    /// [`check_imports`] preserves the M0 behaviour and does not compare the
+    /// version. [`check_imports_versioned`] compares it against a
+    /// [`KmaExport`] table, and [`Module::check_imports_against`] binds
+    /// imports from that table.
     pub version: u32,
     /// Export kind used for compatibility checks.
     pub kind: ExportKind,
     /// Runtime address assigned by the kernel.
     pub addr: u64,
+}
+
+impl Import<'_> {
+    /// Checks that this resolved import satisfies a kernel export exactly:
+    /// name, version and kind must match.
+    pub fn matches_export(&self, export: &KmaExport) -> bool {
+        self.name == export.name
+            && self.version == export.version
+            && export_kinds_compatible(self.kind, export.kind)
+    }
 }
 
 /// Kind of a kernel export.
@@ -80,6 +115,106 @@ pub(crate) fn check_imports(
             if !kind_compatible(symbol.kind, import.kind) {
                 return Err(KmaError::SymbolKindMismatch(relocation.symbol));
             }
+        }
+    }
+    Ok(())
+}
+
+/// Checks every undefined relocation symbol against the kernel export table.
+///
+/// Only name and ELF-kind compatibility are compared; version binding happens
+/// in [`check_imports_versioned`] and [`bind_imports`].
+pub(crate) fn check_imports_against(
+    relocations: &[Relocation],
+    symbols: &SymbolTable<'_>,
+    exports: &[KmaExport],
+) -> Result<(), KmaError> {
+    validate_exports(exports)?;
+    for relocation in relocations {
+        let symbol = symbols
+            .get(relocation.symbol)
+            .ok_or(KmaError::BadRelocationSymbol(relocation.symbol))?;
+        if symbol.is_undefined() {
+            let export = find_export(exports, symbol.name)
+                .ok_or(KmaError::MissingSymbol(relocation.symbol))?;
+            if !kind_compatible(symbol.kind, export.kind) {
+                return Err(KmaError::SymbolKindMismatch(relocation.symbol));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Builds the loader import table from the kernel export table.
+///
+/// Every undefined symbol referenced by a relocation must have an export with
+/// a compatible kind. The resulting [`Import`] entries carry the kernel
+/// version and address, so the loader can hand them to
+/// [`resolve_relocations`] unchanged.
+pub(crate) fn bind_imports<'a>(
+    relocations: &[Relocation],
+    symbols: &SymbolTable<'a>,
+    exports: &[KmaExport],
+) -> Result<Vec<Import<'a>>, KmaError> {
+    validate_exports(exports)?;
+    let mut imports: Vec<Import<'a>> = Vec::new();
+    for relocation in relocations {
+        let symbol = symbols
+            .get(relocation.symbol)
+            .ok_or(KmaError::BadRelocationSymbol(relocation.symbol))?;
+        if !symbol.is_undefined() || imports.iter().any(|import| import.name == symbol.name) {
+            continue;
+        }
+        let export =
+            find_export(exports, symbol.name).ok_or(KmaError::MissingSymbol(relocation.symbol))?;
+        if !kind_compatible(symbol.kind, export.kind) {
+            return Err(KmaError::SymbolKindMismatch(relocation.symbol));
+        }
+        imports.push(Import {
+            name: symbol.name,
+            version: export.version,
+            kind: export.kind,
+            addr: export.addr,
+        });
+    }
+    Ok(imports)
+}
+
+/// Validates a loader import table against the kernel exports.
+///
+/// Adds the version comparison on top of [`check_imports`]: every import must
+/// match an export with the same name, version and compatible kind.
+pub(crate) fn check_imports_versioned(
+    relocations: &[Relocation],
+    symbols: &SymbolTable<'_>,
+    imports: &[Import<'_>],
+    exports: &[KmaExport],
+) -> Result<(), KmaError> {
+    validate_exports(exports)?;
+    check_imports(relocations, symbols, imports)?;
+    for (index, import) in imports.iter().enumerate() {
+        let export = find_export(exports, import.name).ok_or(KmaError::MissingExport(index))?;
+        if import.version != export.version {
+            return Err(KmaError::ImportVersionMismatch(index));
+        }
+        if !export_kinds_compatible(import.kind, export.kind) {
+            return Err(KmaError::ExportKindMismatch(index));
+        }
+    }
+    Ok(())
+}
+
+fn validate_exports(exports: &[KmaExport]) -> Result<(), KmaError> {
+    for (index, export) in exports.iter().enumerate() {
+        if export.name.is_empty() {
+            return Err(KmaError::BadExport);
+        }
+        if exports
+            .iter()
+            .take(index)
+            .any(|other| other.name == export.name)
+        {
+            return Err(KmaError::DuplicateExport);
         }
     }
     Ok(())
@@ -236,6 +371,10 @@ fn find_import<'a, 'b>(imports: &'a [Import<'b>], name: &str) -> Option<&'a Impo
     imports.iter().find(|import| import.name == name)
 }
 
+fn find_export<'a>(exports: &'a [KmaExport], name: &str) -> Option<&'a KmaExport> {
+    exports.iter().find(|export| export.name == name)
+}
+
 fn kind_compatible(symbol: SymbolKind, export: ExportKind) -> bool {
     matches!(
         (symbol, export),
@@ -246,5 +385,15 @@ fn kind_compatible(symbol: SymbolKind, export: ExportKind) -> bool {
             )
             | (SymbolKind::Function, ExportKind::Function)
             | (SymbolKind::Object, ExportKind::Data)
+    )
+}
+
+fn export_kinds_compatible(import: ExportKind, export: ExportKind) -> bool {
+    matches!(
+        (import, export),
+        (_, ExportKind::Opaque)
+            | (ExportKind::Opaque, _)
+            | (ExportKind::Function, ExportKind::Function)
+            | (ExportKind::Data, ExportKind::Data)
     )
 }

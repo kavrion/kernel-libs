@@ -8,7 +8,8 @@ dummy envelope and no cryptography is performed. KMA-M1 replaces this helper
 with the real `kavrion-module` tooling.
 
 Usage:
-    python3 make_meta.py OBJECT META_OUT SIGNATURE_OUT
+    python3 make_meta.py OBJECT META_OUT SIGNATURE_OUT [NAME] [VERSION] [DESCRIPTION]
+        [--depends NAME:REQUIREMENT ...]
 
 The build id is the SHA-256 of the pre-objcopy object. The final `.kmod` is a
 reproducible artifact for a fixed compiler and object hash; the smoke only
@@ -44,21 +45,40 @@ def put_u32(buffer: bytearray, offset: int, value: int) -> None:
     buffer[offset : offset + 4] = struct.pack("<I", value)
 
 
-def build_meta(build_id: bytes) -> bytes:
+def build_meta(
+    build_id: bytes,
+    name: bytes = NAME,
+    version: bytes = VERSION,
+    description: bytes = DESCRIPTION,
+    dependencies: list[tuple[bytes, bytes]] | None = None,
+) -> bytes:
+    dependencies = dependencies or []
+    dep_base = HEADER_LEN
+    strings_base = dep_base + len(dependencies) * 12
     strings = bytearray()
     offsets = {}
 
     for key, value in (
-        ("name", NAME),
-        ("version", VERSION),
+        ("name", name),
+        ("version", version),
         ("license", LICENSE),
         ("author", AUTHOR),
-        ("description", DESCRIPTION),
+        ("description", description),
     ):
-        offsets[key] = (HEADER_LEN + len(strings), len(value))
+        offsets[key] = (strings_base + len(strings), len(value))
         strings.extend(value)
 
-    buffer = bytearray(HEADER_LEN + len(strings))
+    buffer = bytearray(strings_base + len(strings))
+    for index, (dep_name, dep_range) in enumerate(dependencies):
+        entry = dep_base + index * 12
+        name_off = strings_base + len(strings)
+        strings.extend(dep_name)
+        range_off = strings_base + len(strings)
+        strings.extend(dep_range)
+        buffer[entry : entry + 12] = struct.pack(
+            "<IIHH", name_off, range_off, len(dep_name), len(dep_range)
+        )
+
     buffer[0:8] = MAGIC
     put_u16(buffer, 8, META_VERSION)
     put_u16(buffer, 10, HEADER_LEN)
@@ -70,40 +90,65 @@ def build_meta(build_id: bytes) -> bytes:
     put_u32(buffer, 28, offsets["license"][0])
     put_u32(buffer, 32, offsets["author"][0])
     put_u32(buffer, 36, offsets["description"][0])
-    put_u32(buffer, 40, 0)  # depends_off
+    put_u32(buffer, 40, dep_base if dependencies else 0)  # depends_off
     put_u32(buffer, 44, 0)  # params_off
     put_u16(buffer, 48, offsets["name"][1])
     put_u16(buffer, 50, offsets["version"][1])
     put_u16(buffer, 52, offsets["license"][1])
     put_u16(buffer, 54, offsets["author"][1])
     put_u16(buffer, 56, offsets["description"][1])
-    put_u16(buffer, 58, 0)  # depends_len
+    put_u16(buffer, 58, len(dependencies))  # depends_len
     put_u16(buffer, 60, 0)  # params_len
     put_u16(buffer, 62, 0)  # reserved
     buffer[64:96] = build_id
     put_u32(buffer, 96, VERMAGIC)
-    buffer[HEADER_LEN:] = strings
+    buffer[strings_base:] = strings
     return bytes(buffer)
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 4:
+    positional: list[str] = []
+    dependencies: list[tuple[bytes, bytes]] = []
+    index = 1
+    while index < len(argv):
+        argument = argv[index]
+        if argument == "--depends":
+            index += 1
+            if index >= len(argv):
+                print("--depends needs NAME:REQUIREMENT", file=sys.stderr)
+                return 2
+            name, separator, requirement = argv[index].partition(":")
+            if not separator or not name or not requirement:
+                print("--depends needs NAME:REQUIREMENT", file=sys.stderr)
+                return 2
+            dependencies.append((name.encode(), requirement.encode()))
+        else:
+            positional.append(argument)
+        index += 1
+
+    if not 3 <= len(positional) <= 6:
         print(
-            "usage: python3 make_meta.py OBJECT META_OUT SIGNATURE_OUT",
+            "usage: python3 make_meta.py OBJECT META_OUT SIGNATURE_OUT"
+            " [NAME] [VERSION] [DESCRIPTION] [--depends NAME:REQUIREMENT ...]",
             file=sys.stderr,
         )
         return 2
 
-    object_path = Path(argv[1])
-    meta_path = Path(argv[2])
-    signature_path = Path(argv[3])
+    object_path = Path(positional[0])
+    meta_path = Path(positional[1])
+    signature_path = Path(positional[2])
+    name = positional[3].encode() if len(positional) > 3 else NAME
+    version = positional[4].encode() if len(positional) > 4 else VERSION
+    description = positional[5].encode() if len(positional) > 5 else DESCRIPTION
 
     object_bytes = object_path.read_bytes()
     build_id = hashlib.sha256(object_bytes).digest()
 
-    meta_path.write_bytes(build_meta(build_id))
-    # 64-byte dummy Ed25519 signature + 16-byte key id. KMA-M0 never verifies
-    # it; the envelope only proves the parser accepts the mandatory section.
+    meta_path.write_bytes(
+        build_meta(build_id, name, version, description, dependencies)
+    )
+    # 64-byte placeholder Ed25519 signature + 16-byte key id. KMA-M1 replaces
+    # both with `cargo xtask kma-sign` after regenerate.sh builds the fixture.
     signature_path.write_bytes(bytes([0x5A]) * 64 + bytes([0xA5]) * 16)
     return 0
 

@@ -1,10 +1,10 @@
-# Fixtures KMA-M0
+# Fixtures KMA-M1
 
 `demo.kmod` es el módulo de demostración que el kernel embebe para el smoke
 KMA-M0. Es un ELF64 `ET_REL` de x86_64 que pasa el parser de `repos/kernel-libs/kma` y tiene:
 
 - `.kma.meta` v1 con ABI 1.0, nombre `kma-demo` y `vermagic = 0x4b4d4130`;
-- `.kma.signature` de 80 B (sobre de desarrollo, sin criptografía);
+- `.kma.signature` de 80 B (Ed25519 real sobre el digest canónico);
 - `.text`, `.rodata`, `.data` y `.bss`;
 - un único símbolo global `kma_module` de 40 B con el layout `KmaModule` del
   documento 24;
@@ -54,3 +54,11 @@ cargo test -p kma --test fixture --offline
 El test comprueba el parseo completo, el símbolo `kma_module`, la tabla de
 símbolos sin imports y la resolución de las tres relocaciones contra el layout
 de ventana del cargador.
+
+## Firma KMA-M1
+
+`demo.kmod` y `demo-bad.kmod` van firmados con la clave de desarrollo del
+keyring del kernel. Tras `regenerate.sh`, `cargo xtask kma-sign demo.kmod`
+recalcula el digest canónico y escribe la firma Ed25519 y el `key_id`
+(`SHA-512(pubkey)[..16]`). `demo-bad.kmod` es una copia con un byte de `.text`
+alterado y debe ser rechazada por el cargador.

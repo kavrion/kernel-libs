@@ -5,9 +5,10 @@
 
 mod common;
 
-use common::{Fixture, RelocSpec, put_u64};
+use common::{Fixture, FixtureOptions, RelocSpec, STT_FUNC, STT_NOTYPE, put_u64};
 use kma::{
-    ExportKind, Import, KmaError, Limits, Module, RelocKind, ResolveReport, SectionPlacement,
+    ExportKind, Import, KmaError, KmaExport, Limits, Module, RelocKind, ResolveReport,
+    SectionPlacement,
 };
 
 fn import() -> Import<'static> {
@@ -17,6 +18,23 @@ fn import() -> Import<'static> {
         kind: ExportKind::Function,
         addr: 0x8000,
     }
+}
+
+fn export() -> KmaExport {
+    KmaExport {
+        name: "kma_import",
+        version: 7,
+        kind: ExportKind::Function,
+        addr: 0x8000,
+    }
+}
+
+fn function_import_fixture() -> Fixture {
+    common::build(&FixtureOptions {
+        relocations: vec![RelocSpec::default()],
+        import_kind: STT_FUNC,
+        ..FixtureOptions::default()
+    })
 }
 
 fn placements(fixture: &Fixture) -> Vec<SectionPlacement> {
@@ -159,4 +177,155 @@ fn overlapping_placements_are_reported() {
         module.resolve(&[import()], &placement).unwrap_err(),
         KmaError::OverlappingPlacement(fixture.indices.meta, fixture.indices.text)
     );
+}
+
+#[test]
+fn versioned_imports_bind_to_kernel_exports() {
+    let fixture = function_import_fixture();
+    let module = Module::parse(&fixture.bytes, &Limits::default()).unwrap();
+
+    module.check_imports_against(&[export()]).unwrap();
+    let imports = module.bind_imports(&[export()]).unwrap();
+    assert_eq!(imports, vec![import()]);
+    module
+        .check_imports_versioned(&imports, &[export()])
+        .unwrap();
+    assert!(imports[0].matches_export(&export()));
+
+    let (report, resolved) = module
+        .resolve_against(&[export()], &placements(&fixture))
+        .unwrap();
+    assert_eq!(
+        report,
+        ResolveReport {
+            relocations: 1,
+            imports_used: 1
+        }
+    );
+    assert_eq!(resolved, imports);
+}
+
+#[test]
+fn missing_kernel_export_is_reported() {
+    let fixture = function_import_fixture();
+    let module = Module::parse(&fixture.bytes, &Limits::default()).unwrap();
+
+    assert_eq!(
+        module.bind_imports(&[]).unwrap_err(),
+        KmaError::MissingSymbol(2)
+    );
+    assert_eq!(
+        module.check_imports_against(&[]).unwrap_err(),
+        KmaError::MissingSymbol(2)
+    );
+}
+
+#[test]
+fn export_kind_mismatch_is_reported() {
+    let fixture = function_import_fixture();
+    let module = Module::parse(&fixture.bytes, &Limits::default()).unwrap();
+    let wrong = KmaExport {
+        kind: ExportKind::Data,
+        ..export()
+    };
+
+    assert_eq!(
+        module.check_imports_against(&[wrong]).unwrap_err(),
+        KmaError::SymbolKindMismatch(2)
+    );
+    assert_eq!(
+        module.bind_imports(&[wrong]).unwrap_err(),
+        KmaError::SymbolKindMismatch(2)
+    );
+}
+
+#[test]
+fn import_version_mismatch_is_reported() {
+    let fixture = function_import_fixture();
+    let module = Module::parse(&fixture.bytes, &Limits::default()).unwrap();
+    let stale = Import {
+        version: 6,
+        ..import()
+    };
+
+    assert_eq!(
+        module
+            .check_imports_versioned(&[stale], &[export()])
+            .unwrap_err(),
+        KmaError::ImportVersionMismatch(0)
+    );
+}
+
+#[test]
+fn import_kind_mismatch_is_reported() {
+    let fixture = Fixture::with_relocation(RelocSpec::default());
+    let module = Module::parse(&fixture.bytes, &Limits::default()).unwrap();
+    let wrong = Import {
+        kind: ExportKind::Data,
+        ..import()
+    };
+
+    assert_eq!(
+        module
+            .check_imports_versioned(&[wrong], &[export()])
+            .unwrap_err(),
+        KmaError::ExportKindMismatch(0)
+    );
+}
+
+#[test]
+fn missing_versioned_export_is_reported() {
+    let fixture = function_import_fixture();
+    let module = Module::parse(&fixture.bytes, &Limits::default()).unwrap();
+    let stray = Import {
+        name: "kma_other",
+        ..import()
+    };
+
+    assert_eq!(
+        module
+            .check_imports_versioned(&[import(), stray], &[export()])
+            .unwrap_err(),
+        KmaError::MissingExport(1)
+    );
+}
+
+#[test]
+fn invalid_export_tables_are_rejected() {
+    let fixture = function_import_fixture();
+    let module = Module::parse(&fixture.bytes, &Limits::default()).unwrap();
+
+    assert_eq!(
+        module
+            .check_imports_against(&[KmaExport {
+                name: "",
+                ..export()
+            }])
+            .unwrap_err(),
+        KmaError::BadExport
+    );
+    assert_eq!(
+        module
+            .check_imports_against(&[export(), export()])
+            .unwrap_err(),
+        KmaError::DuplicateExport
+    );
+}
+
+#[test]
+fn opaque_exports_accept_every_symbol_kind() {
+    let fixture = common::build(&FixtureOptions {
+        relocations: vec![RelocSpec::default()],
+        import_kind: STT_NOTYPE,
+        ..FixtureOptions::default()
+    });
+    let module = Module::parse(&fixture.bytes, &Limits::default()).unwrap();
+    let opaque = KmaExport {
+        kind: ExportKind::Opaque,
+        ..export()
+    };
+
+    module.check_imports_against(&[opaque]).unwrap();
+    let imports = module.bind_imports(&[opaque]).unwrap();
+    assert_eq!(imports[0].kind, ExportKind::Opaque);
 }

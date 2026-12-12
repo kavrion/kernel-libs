@@ -8,9 +8,12 @@
 //!
 //! - bounded ELF64 `ET_REL` / `EM_X86_64` validation;
 //! - `.kma.meta` v1 decoding;
-//! - `.kma.signature` envelope validation (no cryptography);
+//! - `.kma.signature` envelope validation;
+//! - SHA-512 and strict Ed25519 primitives for KMA-M1;
 //! - symbol table and relocation validation with simulated import
-//!   resolution.
+//!   resolution;
+//! - versioned kernel export binding and dependency semver parsing for
+//!   KMA-M2.
 //!
 //! The library is `no_std` plus `alloc` outside tests, has no external
 //! dependencies, forbids `unsafe`, and never panics on parser input: every
@@ -32,6 +35,9 @@
 
 extern crate alloc;
 
+pub mod crypto;
+pub mod semver;
+
 mod elf;
 mod error;
 mod meta;
@@ -40,6 +46,7 @@ mod read;
 mod signature;
 mod symbol;
 
+pub use crypto::{ed25519, sha512};
 pub use elf::{Elf, ElfHeader, Section};
 pub use error::KmaError;
 pub use meta::{
@@ -48,9 +55,10 @@ pub use meta::{
     KmaMetaHeader, KmaParamEntry, ModuleDependency, ModuleMeta, ModuleParam, ParamKind,
 };
 pub use module::Module;
+pub use semver::{SemverError, Version, VersionOp, VersionReq};
 pub use signature::{KMA_KEY_ID_LEN, KMA_SIGNATURE_BYTES, KMA_SIGNATURE_LEN, Signature};
 pub use symbol::{
-    ExportKind, Import, RelocKind, Relocation, ResolveReport, SectionPlacement, Symbol,
+    ExportKind, Import, KmaExport, RelocKind, Relocation, ResolveReport, SectionPlacement, Symbol,
     SymbolBinding, SymbolKind, SymbolSection, SymbolTable, SymbolVisibility,
 };
 
@@ -69,6 +77,55 @@ pub const KMA_BSS_SECTION: &str = ".bss";
 
 /// Default upper bound for a `.kmod` file (32 MiB).
 pub const DEFAULT_MAX_FILE_SIZE: usize = 32 * 1024 * 1024;
+
+/// FNV-1a 32-bit hash.
+///
+/// KMA versions frozen symbol signatures with this function: the kernel
+/// publishes each [`KmaExport`] with the hash of its signature string, and the
+/// loader binds imports against that value.
+pub const fn fnv1a_32(bytes: &[u8]) -> u32 {
+    let mut hash = 0x811c_9dc5u32;
+    let mut index = 0;
+    while index < bytes.len() {
+        hash ^= bytes[index] as u32;
+        hash = hash.wrapping_mul(0x0100_0193);
+        index += 1;
+    }
+    hash
+}
+
+/// Version of a frozen symbol signature: FNV-1a 32-bit over its UTF-8 bytes.
+pub const fn symbol_version(signature: &str) -> u32 {
+    fnv1a_32(signature.as_bytes())
+}
+
+/// SHA-512 digest of the module with the `.kma.signature` payload zeroed.
+///
+/// Signing and verification both use this canonical message, so the signature
+/// covers the ELF headers, every section, the metadata and the relocation
+/// tables while remaining independent from the signature bytes themselves.
+pub fn canonical_digest(data: &[u8]) -> Result<[u8; 64], KmaError> {
+    let limits = Limits::default();
+    let elf = Elf::parse(data, &limits)?;
+    let range = elf
+        .section(KMA_SIGNATURE_SECTION)
+        .and_then(Section::file_range);
+    let mut hasher = crypto::sha512::Sha512::new();
+    match range {
+        Some((start, end)) => {
+            let start = usize::try_from(start).map_err(|_| KmaError::ArithmeticOverflow)?;
+            let end = usize::try_from(end).map_err(|_| KmaError::ArithmeticOverflow)?;
+            if start > end || end > data.len() {
+                return Err(KmaError::SectionOutOfBounds);
+            }
+            hasher.update(&data[..start]);
+            hasher.update(&alloc::vec![0u8; end - start]);
+            hasher.update(&data[end..]);
+        }
+        None => hasher.update(data),
+    }
+    Ok(hasher.finalize())
+}
 
 /// Parser resource bounds.
 ///
