@@ -43,3 +43,23 @@ python3 make_meta.py "$tmp/demo.o" "$tmp/meta.bin" "$tmp/signature.bin"
   "$tmp/demo.o" demo.kmod
 
 echo "regenerate: wrote $script_dir/demo.kmod"
+# KMA-M1: replace the dummy envelope with a real Ed25519 signature using the
+# development key compiled into the kernel keyring.
+workspace_root="$(cd -- "$script_dir/../../.." && pwd)"
+if [[ -f "$workspace_root/scripts/env.sh" ]]; then
+  # shellcheck disable=SC1091
+  source "$workspace_root/scripts/env.sh"
+fi
+if command -v cargo >/dev/null 2>&1; then
+  (cd "$workspace_root" && cargo xtask kma-sign "$script_dir/demo.kmod")
+  cp "$script_dir/demo.kmod" "$script_dir/demo-bad.kmod"
+  python3 - "$script_dir/demo-bad.kmod" <<'PY'
+import sys
+path = sys.argv[1]
+data = bytearray(open(path, "rb").read())
+data[0x40] ^= 0xFF
+open(path, "wb").write(data)
+PY
+else
+  echo "regenerate: cargo not found; signature left as the dummy envelope" >&2
+fi

@@ -14,8 +14,8 @@ y relocaciones con resolución simulada de imports.
 No incluye criptografía, política de claves ni tooling de firma. La carga real
 vive en `kernel-core/src/kma.rs` y `kernel-core/src/kma_image.rs` (ventana W^X,
 relocaciones, `init`/`exit`), que
-consume este crate sin duplicar el parser. La verificación Ed25519 pertenece a
-KMA-M1.
+consume este crate sin duplicar el parser. La verificación Ed25519, el digest
+canónico y el keyring del kernel (KMA-M1) también están implementados.
 
 ## Estado
 
@@ -23,10 +23,10 @@ KMA-M1.
 |---|---|
 | ELF64 `ET_REL` / `EM_X86_64` | implementado y testado |
 | `.kma.meta` v1 | implementado y testado |
-| `.kma.signature` (64 + 16 B) | validación de presencia y tamaño, sin criptografía |
+| `.kma.signature` (64 + 16 B) | validación de presencia/tamaño y verificación Ed25519 vía `canonical_digest` |
 | `.symtab` + `SHT_RELA` | implementado, whitelist y rangos |
 | Resolución simulada de imports | implementada contra tabla del llamador |
-| Firma Ed25519 | pendiente (KMA-M1) |
+| Firma Ed25519 | implementada (`crypto::ed25519`, firma y verificación) |
 | Cargador M0, mapeo W^X, `init`/`exit` | implementado en `kernel-core/src/kma{,_image}.rs` |
 | Fixture `kma-demo` | `fixtures/demo.kmod`, regenerable y testeado |
 
@@ -115,7 +115,8 @@ interpreta. Los layouts públicos se comprueban con tests de
 
 ### `.kma.signature`
 
-Payload de exactamente 80 bytes: 64 bytes de firma Ed25519 y 16 bytes de
+Firma de 80 bytes: 64 bytes de firma Ed25519 sobre
+`canonical_digest(data)` (SHA-512 del módulo con esta sección a cero) y 16 bytes de
 `key_id`. El parser solo valida presencia y tamaño; no verifica la firma.
 
 ### Relocaciones
@@ -221,8 +222,14 @@ El fixture demuestra el camino completo en QEMU/OVMF con `kma-smoke.py`.
 
 ## Qué falta para KMA-M0 en el kernel
 
-1. **Firmas**: verificador Ed25519 `no_std`, keyring embebido y política de
-   revocación (KMA-M1).
+1. **Firmas**: verificador y firmante Ed25519 `no_std`, digest canónico,
+   keyring y revocación en `kernel-core::kma` (KMA-M1); `cargo xtask kma-sign
+   <module>` firma con la clave de desarrollo y `demo-bad.kmod` verifica el
+   rechazo.
+2. **Exports/imports**: `KmaExport`, `symbol_version` (FNV-1a), `bind_imports`,
+   `check_imports_against/versioned`, `resolve_against`, semver mínimo y
+   `KmaRegistry` con dependencias, ciclos, refcount y quiescencia (KMA-M2).
+   Fixtures `demo-imports.kmod` y `demo-deps.kmod`.
 2. **Integración**: tabla de exports estable con hashes, `kma_log`/alloc/DMA y
    el resto de la superficie mínima del documento 24 (imports, scheduling).
 3. **Descarga en caliente real**: refcount, quiescencia y dependencias; M0 solo

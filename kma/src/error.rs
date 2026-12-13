@@ -97,6 +97,16 @@ pub enum KmaError {
     DuplicateImport,
     /// An import has an empty name.
     BadImport,
+    /// A kernel export has an empty name.
+    BadExport,
+    /// Two kernel exports share a name.
+    DuplicateExport,
+    /// An import has no matching kernel export.
+    MissingExport(usize),
+    /// The import version does not match the kernel export version.
+    ImportVersionMismatch(usize),
+    /// The import kind does not match the kernel export kind.
+    ExportKindMismatch(usize),
 
     /// A mandatory module section is missing.
     MissingSection(&'static str),
@@ -221,6 +231,17 @@ impl fmt::Display for KmaError {
             }
             Self::DuplicateImport => f.write_str("duplicate import name"),
             Self::BadImport => f.write_str("invalid import"),
+            Self::BadExport => f.write_str("invalid kernel export"),
+            Self::DuplicateExport => f.write_str("duplicate kernel export name"),
+            Self::MissingExport(index) => {
+                write!(f, "import {index} has no matching kernel export")
+            }
+            Self::ImportVersionMismatch(index) => {
+                write!(f, "import {index} version does not match the kernel export")
+            }
+            Self::ExportKindMismatch(index) => {
+                write!(f, "import {index} kind does not match the kernel export")
+            }
             Self::MissingSection(name) => write!(f, "missing mandatory section {name}"),
             Self::BadSectionFlags(name) => write!(f, "unexpected flags on section {name}"),
             Self::BadSectionType(name) => write!(f, "unexpected type on section {name}"),

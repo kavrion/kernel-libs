@@ -12,7 +12,8 @@ use crate::elf::{
 use crate::meta::{ModuleMeta, parse_meta};
 use crate::signature::{Signature, parse_signature};
 use crate::symbol::{
-    Import, Relocation, ResolveReport, SectionPlacement, Symbol, SymbolTable, check_imports,
+    Import, KmaExport, Relocation, ResolveReport, SectionPlacement, Symbol, SymbolTable,
+    bind_imports, check_imports, check_imports_against, check_imports_versioned,
     resolve_relocations,
 };
 use crate::{
@@ -145,8 +146,57 @@ impl<'a> Module<'a> {
     }
 
     /// Verifies that every relocation import is present and kind-compatible.
+    ///
+    /// This is the M0 entry point: it preserves the existing behaviour and
+    /// does not compare [`Import::version`]. Use
+    /// [`Self::check_imports_versioned`] or [`Self::check_imports_against`]
+    /// when a kernel export table is available.
     pub fn check_imports(&self, imports: &[Import<'_>]) -> Result<(), KmaError> {
         check_imports(&self.relocations, &self.symbols, imports)
+    }
+
+    /// Checks every undefined relocation symbol against a kernel export table.
+    ///
+    /// Only name and kind are compared; use [`Self::bind_imports`] to build a
+    /// versioned import table and [`Self::check_imports_versioned`] to enforce
+    /// the exact version.
+    pub fn check_imports_against(&self, exports: &[KmaExport]) -> Result<(), KmaError> {
+        check_imports_against(&self.relocations, &self.symbols, exports)
+    }
+
+    /// Builds the loader import table from a kernel export table.
+    ///
+    /// Every undefined relocation symbol must have an export with a
+    /// compatible kind. Versions and addresses are copied from the exports.
+    pub fn bind_imports(&self, exports: &[KmaExport]) -> Result<Vec<Import<'a>>, KmaError> {
+        bind_imports(&self.relocations, &self.symbols, exports)
+    }
+
+    /// Validates an import table against the kernel exports.
+    ///
+    /// On top of [`Self::check_imports`], every import must match an export
+    /// with the same name, the exact version and a compatible kind.
+    pub fn check_imports_versioned(
+        &self,
+        imports: &[Import<'_>],
+        exports: &[KmaExport],
+    ) -> Result<(), KmaError> {
+        check_imports_versioned(&self.relocations, &self.symbols, imports, exports)
+    }
+
+    /// Binds imports from `exports` and resolves the module relocations.
+    ///
+    /// Returns the imports alongside the simulated resolve report so a loader
+    /// can apply the addresses without repeating the lookup.
+    pub fn resolve_against(
+        &self,
+        exports: &[KmaExport],
+        placements: &[SectionPlacement],
+    ) -> Result<(ResolveReport, Vec<Import<'a>>), KmaError> {
+        let imports = self.bind_imports(exports)?;
+        self.check_imports_versioned(&imports, exports)?;
+        let report = self.resolve(&imports, placements)?;
+        Ok((report, imports))
     }
 
     /// Simulates relocation application against an import and placement table.
