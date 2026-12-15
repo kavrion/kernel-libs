@@ -149,9 +149,13 @@ la imagen mapeada y aplicará la escritura en la fase correspondiente.
 
 Implementa `Display` y `core::error::Error`.
 
-## 8. Cargador M0 y fixture
+## 8. Cargador y fixture
 
-`kernel-core/src/kma.rs` consume este crate y completa el camino de ejecución:
+`kernel-core/src/kma/` consume este crate: `kma_image.rs` planifica la imagen
+y `loader.rs`/`manager.rs` completan el camino de ejecución (el camino de
+arranque es `run` one-shot; `KmaManager` implementa el lifecycle M3 con slots
+independientes, descarga, cuotas, rollback e instrumentación). El camino
+one-shot hace:
 
 1. `Module::parse` con límites reducidos (1 MiB, 64 secciones, 1024 símbolos,
    4096 relocaciones).
@@ -175,7 +179,10 @@ layout de páginas que usa el cargador.
 
 ## 9. Pendiente
 
-- Verificador Ed25519 y keyring (KMA-M1).
-- Imports reales, tabla de exports versionada y scheduling de módulos.
-- Descarga en caliente con refcount/quiescencia y soporte SMP.
-- Fuzzing del parser con `cargo-fuzz` o AFL.
+- Quiescencia SMP real (épocas por CPU/TLB shootdown) y validación en
+  hardware; el lifecycle, cuotas y teardown de `KmaManager` ya están probados
+  en host.
+- Integración de `KmaManager`/stats/eventos en `kernel/src/kma.rs` y ampliar la
+  superficie real de exports/servicios.
+- Fuzzing con cobertura (`cargo-fuzz`/AFL); el crate ya incluye fuzzing
+  determinista de host en `tests/mutations.rs` y `kernel-core/src/kma/tests/fuzz.rs`.
