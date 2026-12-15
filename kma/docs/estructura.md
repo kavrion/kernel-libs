@@ -34,8 +34,11 @@ repos/kernel-libs/kma/
 │   └── README.md       # contrato y regeneración
 └── tests/
     ├── common/mod.rs   # generador de fixtures .kmod sintéticos
+    ├── crypto.rs       # SHA-512, Ed25519 y vectores RFC 8032
     ├── fixture.rs      # valida demo.kmod y sus relocaciones
+    ├── fnv.rs          # FNV-1a y versiones de símbolos
     ├── module.rs       # metadatos, ELF, firma y truncaciones
+    ├── mutations.rs    # fuzz determinista de host (PRNG + casos dirigidos)
     ├── relocations.rs  # rangos, imports, placements y solapes
     └── real_object.rs  # ET_REL real con cc o rustc (se omite sin compilador)
 ```
@@ -69,7 +72,8 @@ repos/kernel-libs/kma/
   `tests/common/mod.rs` y tests negativos.
 - **Nuevo error**: `error.rs`; mantener variantes pequeñas y sin préstamos.
 - **Tests de host**: unitarios en el módulo si son de layout/constantes;
-  integración en `tests/` si necesitan un `.kmod` completo.
+  integración en `tests/` si necesitan un `.kmod` completo. Los casos
+  malformados y las mutaciones deterministas van en `tests/mutations.rs`.
 
 ## Límites de diseño
 

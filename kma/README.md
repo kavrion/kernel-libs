@@ -1,4 +1,4 @@
-# kma — parser y validador de módulos Kavrion (KMA-M0)
+# kma — parser y validador de módulos Kavrion (KMA)
 
 **Copyright (C) 2026 Kavrion - X - Xscriptor**
 
@@ -11,11 +11,11 @@ la parte host-testeable de KMA-M0 descrita en
 `ET_REL`, metadatos `.kma.meta`, envoltorio `.kma.signature`, tabla de símbolos
 y relocaciones con resolución simulada de imports.
 
-No incluye criptografía, política de claves ni tooling de firma. La carga real
-vive en `kernel-core/src/kma.rs` y `kernel-core/src/kma_image.rs` (ventana W^X,
-relocaciones, `init`/`exit`), que
-consume este crate sin duplicar el parser. La verificación Ed25519, el digest
-canónico y el keyring del kernel (KMA-M1) también están implementados.
+Incluye los primitivos de firma Ed25519, digest canónico y keyring; la carga
+real vive en `kernel-core/src/kma/` y `kernel-core/src/kma_image.rs` (ventana
+W^X, relocaciones, `init`/`exit`, lifecycle M3 con `KmaManager`, cuotas y
+teardown), que consume este crate sin duplicar el parser. La documentación de
+`kernel-core` describe M0-M3 y los límites SMP/hardware pendientes.
 
 ## Estado
 
@@ -27,7 +27,9 @@ canónico y el keyring del kernel (KMA-M1) también están implementados.
 | `.symtab` + `SHT_RELA` | implementado, whitelist y rangos |
 | Resolución simulada de imports | implementada contra tabla del llamador |
 | Firma Ed25519 | implementada (`crypto::ed25519`, firma y verificación) |
-| Cargador M0, mapeo W^X, `init`/`exit` | implementado en `kernel-core/src/kma{,_image}.rs` |
+| Cargador M0/M1/M2, mapeo W^X, `init`/`exit` | implementado en `kernel-core/src/kma/` y `src/kma_image.rs` |
+| Lifecycle M3, cuotas, stats/eventos, teardown | implementado en `kernel-core/src/kma/` y probado en host; SMP real pendiente |
+| Fuzzing determinista de host | `tests/mutations.rs` y `kernel-core/src/kma/tests/fuzz.rs` (sin crates externos) |
 | Fixture `kma-demo` | `fixtures/demo.kmod`, regenerable y testeado |
 
 ## Garantías
@@ -186,6 +188,9 @@ Los tests host cubren metadatos válidos, magic/ABI/versión inválidos,
 truncaciones, secciones W+X/TLS/INIT_ARRAY, flags incorrectos, límites,
 firma ausente o con tamaño erróneo, relocaciones fuera de rango, tipos no
 permitidos, símbolo ausente, imports duplicados y colocación alineada/solapada.
+`tests/mutations.rs` añade un PRNG xorshift64 determinista sobre los fixtures y
+casos dirigidos de cabeceras ELF, conteos enormes, solapes, relocaciones,
+firma y metadatos truncados.
 `tests/real_object.rs` compila un `ET_REL` real con `cc -c` o, si no existe,
 con `rustc --emit=obj`, y omite el test si no hay compilador.
 
@@ -199,18 +204,22 @@ cargo test -p kma --test fixture --offline
 ./repos/kernel-libs/kma/fixtures/regenerate.sh
 ```
 
-## Cargador M0
+## Cargador
 
-`kernel-core/src/kma.rs` y `kernel-core/src/kma_image.rs` implementan el
-contrato M0 del documento 24:
+`kernel-core/src/kma/` y `kernel-core/src/kma_image.rs` implementan el
+contrato del documento 24 (el camino de arranque `run` conserva el alcance
+one-shot; `KmaManager` implementa M3):
 
-- parsea con este crate y exige ABI 1.0, `vermagic = 0x4b4d4130`, sin
-  dependencias/parámetros/SMP/`NO_UNLOAD` y **cero imports** (cualquier símbolo
-  indefinido distinto del nulo se rechaza);
+- parsea con este crate y exige ABI 1.0 y `vermagic = 0x4b4d4130`; el camino
+  one-shot `run` rechaza dependencias/parámetros/SMP/`NO_UNLOAD` y **cero
+  imports** (cualquier símbolo indefinido distinto del nulo se rechaza), mientras
+  que `KmaManager` admite dependencias y `NO_UNLOAD` y sigue rechazando SMP y
+  parámetros;
 - localiza un único `kma_module` global, `OBJECT`, visible por defecto, en
   `.data`/`.bss`, de al menos 40 B;
 - planifica las secciones `.text`, `.rodata`, `.data`, `.bss` y `.kma.meta` en
-  páginas propias de una ventana fija (`KMA_IMAGE_BASE`, slot PML4 288);
+  páginas propias de una ventana (slot PML4 288; `run` usa `KMA_IMAGE_BASE` y
+  `KmaManager` reparte slots de 1 GiB);
 - copia la imagen, aplica `R_X86_64_64/PC32/PLT32/32/32S` con símbolos locales
   y valida el descriptor (`init`/`exit` dentro de `.text`, nombre en
   `.rodata`);
@@ -220,21 +229,16 @@ contrato M0 del documento 24:
 
 El fixture demuestra el camino completo en QEMU/OVMF con `kma-smoke.py`.
 
-## Qué falta para KMA-M0 en el kernel
+## Pendiente en el kernel
 
-1. **Firmas**: verificador y firmante Ed25519 `no_std`, digest canónico,
-   keyring y revocación en `kernel-core::kma` (KMA-M1); `cargo xtask kma-sign
-   <module>` firma con la clave de desarrollo y `demo-bad.kmod` verifica el
-   rechazo.
-2. **Exports/imports**: `KmaExport`, `symbol_version` (FNV-1a), `bind_imports`,
-   `check_imports_against/versioned`, `resolve_against`, semver mínimo y
-   `KmaRegistry` con dependencias, ciclos, refcount y quiescencia (KMA-M2).
-   Fixtures `demo-imports.kmod` y `demo-deps.kmod`.
-2. **Integración**: tabla de exports estable con hashes, `kma_log`/alloc/DMA y
-   el resto de la superficie mínima del documento 24 (imports, scheduling).
-3. **Descarga en caliente real**: refcount, quiescencia y dependencias; M0 solo
-   carga, ejecuta y libera un módulo de demostración.
-4. **Herramienta**: `kavrion-module build/inspect/dep/sign` que produzca el
-   `.kmod` con este layout exacto y calcule `build_id`/`vermagic`.
-5. **Endurecimiento**: fuzzing del parser y pruebas del cargador con módulos
-   malformados en QEMU.
+1. **SMP y hardware**: quiescencia real por CPU con épocas y TLB shootdown;
+   `KmaManager` documenta hoy el contrato uniprocesador y está probado con
+   mocks de host.
+2. **Integración**: cablear `KmaManager`, stats/eventos y `write_log` en
+   `kernel/src/kma.rs`; ampliar la tabla de exports (`kma_log`/alloc/DMA) y
+   servicios versionados del documento 24.
+3. **Tooling**: `kavrion-module build/inspect/dep/sign` completo y reproducible
+   más allá de `cargo xtask kma-sign`.
+4. **Fuzzing formal**: campaña con cobertura (`cargo-fuzz`/AFL) y pruebas de
+   módulos malformados en QEMU/hardware; el fuzzing determinista de host ya
+   está en `tests/mutations.rs` y `kernel-core/src/kma/tests/fuzz.rs`.
