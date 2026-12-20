@@ -5,11 +5,12 @@
 **Licencia:** `GPL-3.0-or-later OR LicenseRef-Kavrion-Commercial`
 
 Subcrate del workspace dentro de `repos/kernel-libs/kma`, `no_std` + `alloc`,
-sin dependencias externas, que implementa
-la parte host-testeable de KMA-M0 descrita en
-`kernel-meta/docs/24-abi-modulos-kavrion.md`: formato `.kmod`, parseo ELF64
-`ET_REL`, metadatos `.kma.meta`, envoltorio `.kma.signature`, tabla de símbolos
-y relocaciones con resolución simulada de imports.
+sin dependencias externas, que implementa la parte host-testeable de KMA:
+formato `.kmod`, parseo ELF64 `ET_REL`, metadatos `.kma.meta`, envoltorio
+`.kma.signature`, tabla de símbolos y relocaciones con resolución simulada de
+imports. El contrato del cargador y del lifecycle está en
+[`kernel-core/docs/tecnica/05-kma-m0.md`](../../kernel-core/docs/tecnica/05-kma-m0.md)
+y [`kernel-core/docs/tecnica/06-kma-m3.md`](../../kernel-core/docs/tecnica/06-kma-m3.md).
 
 Incluye los primitivos de firma Ed25519, digest canónico y keyring; la carga
 real vive en `kernel-core/src/kma/` y `kernel-core/src/kma_image.rs` (ventana
@@ -207,8 +208,9 @@ cargo test -p kma --test fixture --offline
 ## Cargador
 
 `kernel-core/src/kma/` y `kernel-core/src/kma_image.rs` implementan el
-contrato del documento 24 (el camino de arranque `run` conserva el alcance
-one-shot; `KmaManager` implementa M3):
+contrato descrito en `kernel-core/docs/tecnica/05-kma-m0.md` y
+`06-kma-m3.md` (el camino de arranque `run` conserva el alcance one-shot;
+`KmaManager` implementa M3):
 
 - parsea con este crate y exige ABI 1.0 y `vermagic = 0x4b4d4130`; el camino
   one-shot `run` rechaza dependencias/parámetros/SMP/`NO_UNLOAD` y **cero
@@ -234,9 +236,10 @@ El fixture demuestra el camino completo en QEMU/OVMF con `kma-smoke.py`.
 1. **SMP y hardware**: quiescencia real por CPU con épocas y TLB shootdown;
    `KmaManager` documenta hoy el contrato uniprocesador y está probado con
    mocks de host.
-2. **Integración**: cablear `KmaManager`, stats/eventos y `write_log` en
-   `kernel/src/kma.rs`; ampliar la tabla de exports (`kma_log`/alloc/DMA) y
-   servicios versionados del documento 24.
+2. **Integración**: ampliar la tabla de exports (`kma_log`/alloc/DMA) y
+   servicios versionados; `KmaManager`, stats/eventos y el consumo de este
+   subcrate ya están integrados en `kernel-core/src/kma/` y
+   `kernel/src/kma.rs`.
 3. **Tooling**: `kavrion-module build/inspect/dep/sign` completo y reproducible
    más allá de `cargo xtask kma-sign`.
 4. **Fuzzing formal**: campaña con cobertura (`cargo-fuzz`/AFL) y pruebas de

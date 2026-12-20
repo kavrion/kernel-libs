@@ -67,7 +67,7 @@ repos/kernel-libs/kma/
 - **Nuevo tipo de relocación**: añadir variante en `RelocKind`, el número
   `R_X86_64_*`, el ancho y la comprobación de rango; actualizar tests y la
   tabla de `tecnica.md`. Cambiar la whitelist obliga a subir `abi_major` según
-  el documento 24.
+  el contrato de `kernel-core/docs/tecnica/05-kma-m0.md`.
 - **Nueva sección obligatoria o prohibida**: `module.rs`/`elf/section.rs`, fixture
   `tests/common/mod.rs` y tests negativos.
 - **Nuevo error**: `error.rs`; mantener variantes pequeñas y sin préstamos.
@@ -87,9 +87,10 @@ repos/kernel-libs/kma/
 - La API pública debe seguir siendo pequeña: parser, `Module`, símbolos,
   relocaciones, imports, placements, límites y errores.
 
-## Integración futura
+## Integración actual
 
-El crate puede promocionarse a `repos/kernel-libs` o a un repositorio propio.
-El cargador del kernel consumirá `Elf`/`Module`; la tooling `kavrion-module`
-reutilizará los structs `KmaMetaHeader`, `KmaDepEntry` y `KmaParamEntry` para
+El subcrate ya vive en `repos/kernel-libs/kma` y lo consume
+`kernel-core/src/kma/` (`loader.rs`, `manager.rs` y `kma_image.rs`) en el
+arranque, sin duplicar el parser. La tooling `kma-sign`/`kavrion-module`
+reutiliza los structs `KmaMetaHeader`, `KmaDepEntry` y `KmaParamEntry` para
 generar el mismo layout binario.
