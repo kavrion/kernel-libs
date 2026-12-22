@@ -77,7 +77,7 @@ Un KBI es el PE del kernel (el mismo `BOOTX64.EFI`) con una sección
 El kernel recibe el `Vec` como `BootInfo.initrd` y registra
 `kernel: initrd len=<n>`, así que el arranque no depende de que el firmware
 mantenga mapeada la imagen después del handoff. La copia duplica el initramfs
-durante el arranque (sección mapeada + `Vec`): con el heap de 128 MiB del stub
+durante el arranque (sección mapeada + `Vec`): con el heap de 512 MiB del stub
 (`HEAP_SIZE`) y el fixture de ~21 MiB cabe, pero un cpio mayor exige subir `HEAP_SIZE` o
 evitar la copia.
 

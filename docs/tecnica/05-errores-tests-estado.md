@@ -51,14 +51,16 @@ Cobertura actual: 61 tests de host (15 PE, 14 cpio, 16 ELF, 9 terminal,
 
 ## 9. Próximos pasos
 
-1. Integrar `CpioArchive` en el cargador de initramfs de `kernel` (`rdinit`).
+1. Mantener la integración ya operativa de `CpioArchive` en el cargador de
+   initramfs de `kernel` (`rdinit`, `CpioFs` y `execve`).
 2. Reconstruir hardlinks por `(dev, ino)` y añadir helpers para nodos de
    dispositivo usando `devmajor`/`devminor`/`rdev*`.
 3. Añadir `CUP`/`ED`/`EL` para un emulador más completo.
 4. Soportar colores de 256 y truecolor.
 5. Modelar celdas con atributos por celda (hoy los atributos son globales).
 6. Validar `PT_INTERP`, `PT_TLS` y las diferencias de `ET_DYN`.
-7. Integrar `load_segments` con el mapeo de páginas de `kernel` y con el shell.
+7. Mantener la integración ya operativa de `load_segments` con el mapeo de
+   páginas de `kernel` (`exec/mod.rs`, `user.rs`) y con el shell.
 8. Añadir al parser PE la lectura de la tabla de strings COFF si algún día
    hace falta un nombre de sección lógico mayor de ocho bytes; hoy el contrato
    KBI fija `.kavrion`.

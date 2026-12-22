@@ -182,7 +182,8 @@ layout de páginas que usa el cargador.
 - Quiescencia SMP real (épocas por CPU/TLB shootdown) y validación en
   hardware; el lifecycle, cuotas y teardown de `KmaManager` ya están probados
   en host.
-- Integración de `KmaManager`/stats/eventos en `kernel/src/kma.rs` y ampliar la
-  superficie real de exports/servicios.
+- Ampliar la superficie real de exports/servicios (`kma_log`/alloc/DMA);
+  `KmaManager`, stats/eventos ya están integrados en `kernel-core/src/kma/` y
+  `kernel/src/kma.rs`.
 - Fuzzing con cobertura (`cargo-fuzz`/AFL); el crate ya incluye fuzzing
   determinista de host en `tests/mutations.rs` y `kernel-core/src/kma/tests/fuzz.rs`.
